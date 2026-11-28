@@ -71,6 +71,9 @@ def get_day(day_str: str) -> dict:
     if "spo2" not in raw and _row.get("spo2_avg") is not None:
         raw["spo2"] = {"avg": _row["spo2_avg"], "unit": "%", "source": "flat"}
 
+    apple_sleep = (raw.get("apple_health") or {}).get("sleep")
+    if not raw.get("sleep") and isinstance(apple_sleep, dict):
+        raw["sleep"] = dict(apple_sleep)
     if not raw.get("sleep") and _row.get("sleep_total") is not None:
         raw["sleep"] = {key: _row.get(col) for key, col in _SLEEP_COLUMNS.items()}
         # Audited 2026-11-08: get_day outputs are read models, never written to daily JSON/metrics.
@@ -79,6 +82,32 @@ def get_day(day_str: str) -> dict:
         raw["sleep"]["source"] = (
             "AppleHealth" if apple.get("sleep_total") == _row["sleep_total"] else "flat"
         )
+    from hae_snapshot_policy import PROTECTED, trusted_for_day
+    pending = [key for key in PROTECTED if not trusted_for_day(raw.get("_hae_quality"), key, day_str, get_today())]
+    for key in pending:
+        raw.pop(key, None)
+    if "sleep" in pending and isinstance(raw.get("apple_health"), dict):
+        raw["apple_health"] = {k: v for k, v in raw["apple_health"].items() if not k.startswith("sleep")}
+    if (raw.get("sleep") or {}).get("_source") == "AutoSleepDirect" and isinstance(raw.get("apple_health"), dict):
+        raw["apple_health"] = {k:v for k,v in raw["apple_health"].items() if not k.startswith("sleep")}
+    # Bounded selected-source evidence is available before reasoning, not only
+    # appended after generation. Histories and arbitrary raw fields stay private.
+    raw.pop("sleep_source_estimates", None)
+    raw.pop("_sleep_estimates_unavailable", None)
+    if (raw.get("sleep") or {}).get("_source") == "AutoSleepDirect":
+        try:
+            evidence = _autosleep_snapshot_from_raw(raw, day_str)
+            if evidence:
+                raw["sleep_source_estimates"] = evidence
+        except (ValueError, TypeError) as exc:
+            log.error("autosleep reasoning evidence unavailable type=%s", type(exc).__name__)
+            raw["_sleep_estimates_unavailable"] = True
+    raw.pop("autosleep_history", None)
+    raw.pop("autosleep", None)
+    raw.pop("_hae_unverified", None)
+    raw.pop("_hae_receipts", None)
+    if pending:
+        raw["_hae_pending_fields"] = pending
     return raw
 
 
@@ -273,6 +302,77 @@ def _bp_owned_by_withings(conn) -> bool:
         return False
 
 
+def _hae_snapshot_updates(raw, row, data, incoming, apple_bio):
+    """Apply snapshot decisions inside the caller-owned SQLite transaction."""
+    from copy import deepcopy
+    from hae_snapshot_policy import ACTIVITY, PROTECTED, is_apple_sleep, merge_day, has_other_primary
+    if not any(k in data or k in raw for k in ("_hae_export", "_hae_quality")):
+        return {}
+    view = deepcopy(raw)
+    old_apple = view.get("apple_health") or {}
+    if not view.get("sleep"):
+        if isinstance(old_apple.get("sleep"), dict):
+            view["sleep"] = deepcopy(old_apple["sleep"])
+        elif old_apple.get("sleep_total") is not None:
+            view["sleep"] = {key: row.get(col) for key, col in _SLEEP_COLUMNS.items()}
+            view["sleep"].update(source="AppleHealth", _source="AppleHealth")
+        elif row.get("sleep_total") is not None:
+            view["_preserve_sleep"] = True
+    preserve = []
+    for key, col in ACTIVITY.items():
+        if col and row.get(col) is not None:
+            known_apple = (raw.get("_hae_quality") or {}).get(key, {}).get("source") == "AppleHealth"
+            if not known_apple:
+                preserve.append(key)
+                view[key] = row[col]
+    view["_preserve_activity"] = preserve
+    decision = merge_day(view, data, row["date"])
+    updates = {}
+    for key in PROTECTED:
+        if key not in data and key not in (data.get("_hae_quality") or {}):
+            continue
+        incoming.pop(key, None)
+        if key == "sleep":
+            if has_other_primary(view, key):
+                for col in _SLEEP_COLUMNS.values():
+                    apple_bio.pop(col, None)
+                apple_bio.pop("sleep_source", None)
+                apple_bio.pop("sleep", None)
+                continue
+            for col in _SLEEP_COLUMNS.values():
+                apple_bio.pop(col, None)
+            apple_bio.pop("sleep_source", None)
+            apple_bio.pop("sleep", None)
+            block = decision.get("sleep") or {}
+            if is_apple_sleep(raw.get("sleep")):
+                raw.pop("sleep", None)
+            if block:
+                apple_bio["sleep"] = deepcopy(block)
+                apple_bio["sleep_source"] = block.get("source", "AppleHealth")
+                apple_bio.update({col: block.get(k) for k, col in _SLEEP_COLUMNS.items() if block.get(k) is not None})
+            # Retire only unsupported derived columns; raw packet and previous view remain archived.
+            updates.update({col: block.get(k) for k, col in _SLEEP_COLUMNS.items()})
+            if not block:
+                raw.pop("sleep", None)
+                if isinstance(raw.get("apple_health"), dict):
+                    raw["apple_health"] = {k: v for k, v in raw["apple_health"].items() if not k.startswith("sleep")}
+        else:
+            if has_other_primary(view, key):
+                continue
+            if key in decision:
+                incoming[key] = decision[key]
+            else:
+                raw.pop(key, None)
+            col = ACTIVITY[key]
+            if col:
+                meta = (decision.get("_hae_quality") or {}).get(key) or {}
+                updates[col] = decision.get(key) if meta.get("state") == "complete_day" else None
+    for key in ("_hae_quality", "_hae_unverified", "_hae_receipts"):
+        if key in decision:
+            raw[key] = decision[key]
+    return updates
+
+
 def upsert_metrics_from_json(day_str: str, data: dict, source: str = "Oura"):
     """W5K-B (2026-05-14): per-source ownership.
 
@@ -413,15 +513,23 @@ def upsert_metrics_from_json(day_str: str, data: dict, source: str = "Oura"):
         conn.execute("INSERT OR IGNORE INTO daily_metrics(date) VALUES (?)", (day_str,))
 
         # Merge raw
-        row = conn.execute("SELECT raw FROM daily_metrics WHERE date=?", (day_str,)).fetchone()
+        row = conn.execute("SELECT * FROM daily_metrics WHERE date=?", (day_str,)).fetchone()
         existing_raw = {}
-        if row and row[0]:
+        if row and row["raw"]:
             try:
-                existing_raw = json.loads(row[0])
+                existing_raw = json.loads(row["raw"])
                 if not isinstance(existing_raw, dict):
                     existing_raw = {}
             except json.JSONDecodeError:
                 existing_raw = {}
+        guarded_apple = source == "AppleHealth" or "_hae_export" in data or "_hae_quality" in data
+        if not guarded_apple and isinstance(existing_raw.get("_hae_quality"), dict):
+            from hae_snapshot_policy import PROTECTED
+            for key in PROTECTED & data.keys():
+                if data[key] is not None:
+                    existing_raw["_hae_quality"].pop(key, None)
+        snapshot_updates = (_hae_snapshot_updates(existing_raw, dict(row), data, incoming, apple_bio)
+                            if guarded_apple else {})
         # Записываем Apple Health биометрику под отдельным ключом
         if apple_bio:
             existing_raw["apple_health"] = {**(existing_raw.get("apple_health") or {}), **apple_bio}
@@ -467,10 +575,234 @@ def upsert_metrics_from_json(day_str: str, data: dict, source: str = "Oura"):
                             if col in apple_bio}
             values.update(sleep_values)
 
+        values.update(snapshot_updates)
         set_clause = ", ".join(f"{k} = ?" for k in values)
         params = list(values.values()) + [day_str]
         conn.execute(f"UPDATE daily_metrics SET {set_clause} WHERE date = ?", params)
 
+
+
+def upsert_autosleep_session(payload, *, received_at, expected_timezone):
+    """Own the direct-source mutation and its audit in one SQLite transaction.
+
+    AutoSleep replaces Apple-derived sleep only. Oura is an independent primary.
+    AutoSleep estimates are retained as source metadata, never Apple sleep stages.
+    """
+    from autosleep_payload import parse_snapshot
+    from hae_snapshot_policy import is_apple_sleep
+    from datetime import datetime
+    session = parse_snapshot(payload, received_at=received_at, expected_timezone=expected_timezone)
+    with _hdb.get_conn() as conn:
+        conn.execute("INSERT OR IGNORE INTO daily_metrics(date) VALUES (?)", (session.day,))
+        row = conn.execute("SELECT * FROM daily_metrics WHERE date=?", (session.day,)).fetchone()
+        raw = json.loads(row["raw"]) if row["raw"] else {}
+        old = raw.get("autosleep") or {}
+        primary = raw.get("sleep") or {}
+        if primary and primary.get('_source') != 'AutoSleepDirect' and not is_apple_sleep(primary):
+            raise ValueError('independent_primary_sleep_conflict')
+        if not primary and row['sleep_total'] is not None:
+            apple = raw.get('apple_health') or {}
+            if apple.get('sleep_total') != row['sleep_total']:
+                raise ValueError('independent_primary_sleep_conflict')
+        status = dict(ok=True, day=session.day, snapshot_id=session.snapshot_id)
+        if old.get('snapshot_id') == session.snapshot_id:
+            return dict(status, canonical_updated=False, duplicate=True)
+        if old and datetime.fromisoformat(old['captured_at']) >= datetime.fromisoformat(session.captured_at):
+            raise ValueError('older_or_ambiguous_revision')
+        if old:
+            raw.setdefault('autosleep_history', []).append(old)
+        raw['autosleep'] = session.to_dict()
+        raw['autosleep']['source'] = 'AutoSleepDirect'
+        raw['autosleep']['received_at'] = received_at.isoformat()
+        # Keep the previous derived sleep witness for provenance when changing source.
+        if primary and primary.get('_source') != 'AutoSleepDirect':
+            raw.setdefault('autosleep_history', []).append({'previous_sleep':primary})
+        raw['sleep'] = dict(totalSleep=session.hours, sleepStart=session.start,
+                            sleepEnd=session.end, source='AutoSleep', _source='AutoSleepDirect',
+                            deep=None, rem=None, core=None, awake=None, inBed=None)
+        (raw.get('_hae_quality') or {}).pop('sleep', None)
+        # Retire every source-specific stage/score: never combine Apple stages with AutoSleep totals.
+        updates = {col:None for col in _SLEEP_COLUMNS.values()}
+        updates.update(sleep_total=session.hours,sleep_start=session.start,sleep_end=session.end,
+                       sleep_efficiency=None,raw=json.dumps(raw,ensure_ascii=False))
+        conn.execute('UPDATE daily_metrics SET '+','.join(k+'=?' for k in updates)+' WHERE date=?',
+                     list(updates.values())+[session.day])
+        return dict(status, canonical_updated=True, duplicate=False)
+
+
+def get_autosleep_report_snapshot(day_str: str) -> dict | None:
+    """Read a coherent estimate snapshot only for the currently selected direct source.
+
+    Return a bounded public read model; no historical snapshots or unrelated raw data.
+    Storage/invalid-JSON failures propagate to the optional report boundary.
+    """
+    with _hdb.get_conn() as conn:
+        row = conn.execute('SELECT raw FROM daily_metrics WHERE date=?',(day_str,)).fetchone()
+    if not row or not row['raw']:
+        return None
+    return _autosleep_snapshot_from_raw(json.loads(row['raw']), day_str)
+
+
+def _autosleep_snapshot_from_raw(raw, day_str):
+    """One validation policy for the public snapshot query and daily read model."""
+    if not isinstance(raw,dict):
+        raise ValueError('invalid_autosleep_report_row')
+    sleep = raw.get('sleep') or {}
+    snapshot = raw.get('autosleep') or {}
+    if not isinstance(sleep,dict) or not isinstance(snapshot,dict):
+        raise ValueError('invalid_autosleep_report_row')
+    if sleep.get('_source') != 'AutoSleepDirect':
+        return None
+    if (snapshot.get('day') != day_str or not snapshot.get('snapshot_id') or
+        snapshot.get('hours') != sleep.get('totalSleep') or snapshot.get('start') != sleep.get('sleepStart') or
+        snapshot.get('end') != sleep.get('sleepEnd')):
+        raise ValueError('inconsistent_autosleep_report_snapshot')
+    estimates = snapshot.get('estimates') or {}
+    if not isinstance(estimates,dict):
+        raise ValueError('invalid_autosleep_estimates')
+    return dict(day=day_str,source='AutoSleepDirect',snapshot_id=snapshot['snapshot_id'],
+                hours=snapshot['hours'],estimates={k:estimates[k] for k in
+                ('autosleep_deep_hours','autosleep_quality_hours') if k in estimates})
+
+
+from dataclasses import dataclass as _dataclass
+
+
+@_dataclass(frozen=True)
+class AutoSleepSourceStatus:
+    latest_day: str
+    valid_days: int
+    snapshot_valid: bool
+    has_estimates: bool
+
+
+def get_autosleep_source_status(conn, *, today: date) -> AutoSleepSourceStatus | None:
+    """Read-only dashboard status from this tenant connection; no secret reads.
+
+    An accepted selected direct source opts into AutoSleep presentation. A more
+    recent explicit Oura primary retains the legacy Oura card. Apple fallback
+    does not erase the fact of an existing direct integration. Future days are
+    excluded. This is input availability, not clinical or delivery readiness.
+    """
+    columns = {row[1] for row in conn.execute('PRAGMA table_info(daily_metrics)')}
+    if not {'date','raw','sleep_total','sleep_start','sleep_end'} <= columns:
+        return None
+    if not conn.execute("SELECT 1 FROM daily_metrics WHERE date<=? AND raw LIKE '%AutoSleepDirect%' LIMIT 1", (str(today),)).fetchone():
+        return None
+    from autosleep_payload import format_report_estimates
+    latest_day = None
+    latest_valid = False
+    latest_estimates = False
+    valid_days = 0
+    for day, text, total, start, end in conn.execute(
+            'SELECT date,raw,sleep_total,sleep_start,sleep_end FROM daily_metrics '
+            'WHERE date<=? AND raw IS NOT NULL ORDER BY date DESC', (str(today),)):
+        raw = json.loads(text)
+        if not isinstance(raw, dict):
+            raise ValueError('invalid_sleep_source_row')
+        sleep = raw.get('sleep') or {}
+        if str(sleep.get('source','')).casefold() == 'oura':
+            break
+        if sleep.get('_source') != 'AutoSleepDirect':
+            continue
+        is_latest = latest_day is None
+        if is_latest:
+            latest_day = day
+        try:
+            snapshot = _autosleep_snapshot_from_raw(raw, day)
+            if not snapshot or (snapshot['hours'],sleep.get('sleepStart'),sleep.get('sleepEnd')) != (total,start,end):
+                raise ValueError('inconsistent_flat_sleep_snapshot')
+        except (ValueError, TypeError) as exc:
+            log.error('autosleep dashboard snapshot invalid type=%s',type(exc).__name__)
+            continue
+        valid_days += 1
+        if is_latest:
+            latest_valid = True
+            latest_estimates = bool(format_report_estimates(snapshot,day=day))
+    if latest_day is None:
+        return None
+    return AutoSleepSourceStatus(latest_day,valid_days,latest_valid,latest_estimates)
+
+
+def get_autosleep_analysis_basis(day: str, *, conn=None) -> dict | None:
+    """One SQL snapshot of bounded AutoSleep history and dated previous-day HRV.
+
+    No model access or writes. Days before the target form descriptive 7/30-day
+    baselines, each estimate has its own denominator; no source mixing/thresholds.
+    """
+    target = date.fromisoformat(day)
+    if conn is None:
+        with _hdb.get_conn() as owned:
+            return get_autosleep_analysis_basis(day,conn=owned)
+    rows = conn.execute('SELECT date,raw,sleep_total,sleep_start,sleep_end,hrv,resting_hr '
+                        'FROM daily_metrics WHERE date BETWEEN ? AND ? ORDER BY date',
+                        (str(target-timedelta(days=30)),day)).fetchall()
+    by_day={row[0]:row for row in rows}
+    current=by_day.get(day)
+    if current is None:
+        return None
+    raw=json.loads(current[1] or '{}')
+    snapshot=_autosleep_snapshot_from_raw(raw,day)
+    if snapshot is None:
+        return None
+    if (snapshot['hours'],raw['sleep'].get('sleepStart'),raw['sleep'].get('sleepEnd')) != tuple(current[2:5]):
+        raise ValueError('inconsistent_analysis_sleep')
+    import math
+    def safe_estimates(item):
+        for value in item['estimates'].values():
+            if not isinstance(value,(int,float)) or isinstance(value,bool) or not math.isfinite(value) or value<0 or value>item['hours']+0.01:
+                raise ValueError('invalid_analysis_estimate')
+    safe_estimates(snapshot)
+    history=[]
+    for row in rows:
+        if row[0]==day:
+            continue
+        try:
+            hraw=json.loads(row[1] or '{}')
+            h=_autosleep_snapshot_from_raw(hraw,row[0])
+            if h is not None and (h['hours'],hraw['sleep'].get('sleepStart'),hraw['sleep'].get('sleepEnd'))==tuple(row[2:5]):
+                safe_estimates(h)
+                history.append(h)
+        except (ValueError,TypeError) as exc:
+            log.error('autosleep history unavailable type=%s',type(exc).__name__)
+    import math
+    baseline={}
+    for window in (7,30):
+        selected=[h for h in history if target-timedelta(days=window)<=date.fromisoformat(h['day'])<target]
+        values={}
+        for key in ('hours','autosleep_deep_hours','autosleep_quality_hours'):
+            nums=[h.get('hours') if key=='hours' else h['estimates'].get(key) for h in selected]
+            nums=[v for v in nums if isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) and v>=0]
+            values[key]={'n':len(nums),'mean_hours':round(sum(nums)/len(nums),4) if nums else None}
+        baseline[str(window)+'d']=values
+    hrv_day=str(target-timedelta(days=1));prior=by_day.get(hrv_day)
+    hrv=None;rhr=None
+    if prior is not None:
+        hraw=json.loads(prior[1] or '{}')
+        hrv=hraw.get('hrv')
+        if hrv is None and prior[5] is not None:
+            hrv={'avg':prior[5],'unit':'ms','source':'flat'}
+        rhr=hraw.get('resting_heart_rate')
+        if rhr is None and prior[6] is not None:
+            rhr={'value':prior[6],'unit':'count/min','source':'flat'}
+    # Explicit allowlists: never expose arbitrary raw annotations to the model.
+    def bounded(value,keys):
+        if not isinstance(value,dict):
+            return None
+        numeric = 'avg' if 'avg' in keys else 'value'
+        number=value.get(numeric)
+        if not isinstance(number,(int,float)) or isinstance(number,bool) or not math.isfinite(number) or number<=0:
+            return None
+        expected_unit='ms' if numeric=='avg' else 'count/min'
+        if value.get('unit') not in ({'ms'} if numeric=='avg' else {'count/min','bpm'}):
+            return None
+        allowed_sources={'Oura','AppleHealth','Apple Watch','flat'}
+        return {numeric:number,'unit':expected_unit,
+                'source':value.get('source') if value.get('source') in allowed_sources else 'other'}
+    return dict(day=day,source='AutoSleepDirect',snapshot_id=snapshot['snapshot_id'],
+                sleep_hours=snapshot['hours'],estimates=snapshot['estimates'],
+                descriptive_baseline=baseline,hrv_day=hrv_day,
+                hrv=bounded(hrv,('avg','unit','source')),resting_hr=bounded(rhr,('value','unit','source')))
 
 def build_context(target: date) -> dict:
     """

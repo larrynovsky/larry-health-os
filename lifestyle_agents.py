@@ -193,9 +193,9 @@ class SleepAgent(LifestyleAgent):
         cont = sl.get("contributors") or {}
 
         total   = sl.get("totalSleep", 0)
-        deep_m  = int((sl.get("deep",  0) or 0) * 60)
-        rem_m   = int((sl.get("rem",   0) or 0) * 60)
-        awake_m = int((sl.get("awake", 0) or 0) * 60)
+        deep_m  = int(sl["deep"] * 60) if sl.get("deep") is not None else None
+        rem_m   = int(sl["rem"] * 60) if sl.get("rem") is not None else None
+        awake_m = int(sl["awake"] * 60) if sl.get("awake") is not None else None
         score   = sl.get("sleep_score")
         eff     = cont.get("efficiency")
         restful = cont.get("restfulness")
@@ -212,12 +212,29 @@ class SleepAgent(LifestyleAgent):
 
         lines = [
             f"SLEEP {target}",
-            f"Score: {score or '—'}/100  |  Duration: {total:.1f}h  |  Awake: {awake_m}m",
-            f"Deep: {deep_m}m (score {deep_sc or '—'}/100)  |  REM: {rem_m}m (score {rem_sc or '—'}/100)",
+            f"Score: {score or '—'}/100  |  Duration: {total:.1f}h  |  Awake: {awake_m if awake_m is not None else '—'}m",
+            f"Deep: {deep_m if deep_m is not None else '—'}m (score {deep_sc or '—'}/100)  |  REM: {rem_m if rem_m is not None else '—'}m (score {rem_sc or '—'}/100)",
             f"Bedtime: {start_s} → {end_s}  |  Efficiency: {eff or '—'}/100  |  Restfulness: {restful or '—'}/100",
             f"7d avg (n={stats7.get('n_days',0)}): {stats7.get('avg_sleep','—')}h  deep {avg7_deep_m}m  score {stats7.get('avg_sleep_score','—')}",
             f"30d avg (n={stats30.get('n_days',0)}): {stats30.get('avg_sleep','—')}h  deep {avg30_deep_m}m",
         ]
+
+        if sl.get("_source") == "AutoSleepDirect":
+            deep_m = rem_m = awake_m = score = None
+            from autosleep_payload import format_report_estimates
+            evidence = day.get("sleep_source_estimates")
+            estimates = format_report_estimates(evidence, day=str(target))
+            lines = [
+                f"SLEEP {target}",
+                f"Источник: AutoSleepDirect; продолжительность {total:.2f} ч; сон {start_s} → {end_s}.",
+                estimates or ("Оценки AutoSleep недоступны из-за ошибки чтения." if
+                              day.get("_sleep_estimates_unavailable") else
+                              "Дополнительные оценки AutoSleep для этой ночи не переданы."),
+                "Показатель «качественный сон» AutoSleep — длительность, не балл готовности. "
+                "Его глубокий сон — собственная оценка приложения, не стадия N3 Apple Watch. "
+                "Эти оценки нельзя сравнивать с порогами или историческими средними стадий другого источника. "
+                "Данные REM этим прямым каналом не переданы.",
+            ]
 
         flags = []
         # sleep_score-порог из БД тенанта (личный p10, не литерал; правило владельца «всё высчитывается»).
@@ -226,13 +243,13 @@ class SleepAgent(LifestyleAgent):
             flags.append(f"низкий sleep score ({score}/100)")
         # глубокий сон/длительность — личные полы из БД (правило владельца «всё высчитывается»).
         # sleep_deep пол хранится в ЧАСАХ → ×60 к минутам deep_m. sleep_total пол в часах.
-        if deep_m < db.get_threshold("sleep_deep", "floor") * 60:
+        if deep_m is not None and deep_m < db.get_threshold("sleep_deep", "floor") * 60:
             flags.append(f"мало глубокого сна ({deep_m}м, ниже персонального порога)")
         if total < db.get_threshold("sleep_total", "floor"):
             flags.append(f"короткий сон ({total:.1f}ч, ниже персонального порога)")
         # потолок пробуждений — личный p90 из БД тенанта (правило владельца «всё выводится из данных»).
         # Хранится в ЧАСАХ (как sleep_deep) → ×60 к минутам awake_m.
-        if awake_m > db.get_threshold("sleep_awake", "ceiling") * 60:
+        if awake_m is not None and awake_m > db.get_threshold("sleep_awake", "ceiling") * 60:
             flags.append(f"много пробуждений ({awake_m}м, выше персонального порога)")
         if flags:
             lines.append("⚠ " + "; ".join(flags))

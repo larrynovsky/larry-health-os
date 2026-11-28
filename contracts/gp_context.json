@@ -3,7 +3,19 @@
   "public": [
     "build_gp_context"
   ],
-  "depends_on": [],
+  "depends_on": [
+    {
+      "module": "autosleep_payload",
+      "uses": [
+        "format_report_estimates"
+      ],
+      "why": "Source-labelled same-day estimates included before periodic GP reasoning; no source-stage equivalence."
+    }
+  ],
   "disposability": null,
-  "_note": "Мигрировано из словаря CONTRACTS (check_contracts.py) 2026-07-26, Э2. depends_on при миграции легаси НЕ заполнялся — заполняется при касании модуля. disposability=null: легаси вне периметра гейта dispgate, вердикт не выносился."
+  "_note": "Мигрировано из словаря CONTRACTS (check_contracts.py) 2026-07-26, Э2. depends_on при миграции легаси НЕ заполнялся — заполняется при касании модуля. disposability=null: легаси вне периметра гейта dispgate, вердикт не выносился.",
+  "autosleep_reasoning_2026_11_22": {
+    "contract": "build_gp_context includes dated AutoSleep evidence in daily rows from the owner read model. Quality remains hours, deep remains app estimate. Old stage trends are labelled a separate data family, never an AutoSleep baseline. No changes to thresholds or persisted metrics.",
+    "oracle": "tests/integration/test_autosleep_report_data.py::test_period_context_includes_dated_autosleep_evidence"
+  }
 }

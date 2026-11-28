@@ -422,6 +422,18 @@
     - health_db.py::_is_primary
     - health_db.py::_resolve_health_dir
   invariants:
+    - id: autosleep_direct_source
+      claim: "Прямые снимки AutoSleep через Shortcuts валидируются по дате сессии, зоне и длительности; повтор не суммируется. Показатели качества/глубокого сна AutoSleep не выдаются за стадии Apple Watch. Запись и аудит атомарны. Добавлено 2026-11-15, проверка tests/integration/test_autosleep_direct.py."
+      status: holds
+      check:
+        file: tests/integration/test_autosleep_direct.py
+        present: ["def test_upsert_duplicate_and_no_fake_stages", "def test_transaction_rolls_back_snapshot_and_audit"]
+    - id: hae_snapshot_completeness
+      claim: "HAE-пакет за неполное окно не является итогом суток/ночи: единая политика hae_snapshot_policy допускает только подтверждённый календарный дневной снимок, не складывает пересекающиеся пакеты и не выдаёт неизвестное покрытие за низкую активность или недосып. Контракт и регрессии добавлены 2026-11-12; 2026-11-19 проверено, что прямой сон AutoSleep не блокирует обновление активности."
+      status: holds
+      check:
+        file: tests/integration/test_hae_snapshots.py
+        present: ["def test_partial_after_full_and_restart", "def test_partial_first_then_complete", "def test_closed_day_activity_after_direct_sleep_reaches_report_reader"]
     - id: single_primary_write
       claim: "Запись в каноническую базу разрешена только на Studio; на прочих узлах коннект read-only. Override — только явный ALLOW_WRITE_NONPRIMARY."
       status: holds
@@ -1390,6 +1402,12 @@
     - dashboard_db.py::_w
     - dashboard_db.py::_log_edit
   invariants:
+    - id: autosleep_dashboard_analysis
+      claim: "только при использовании прямого AutoSleep главная заменяет Oura-карточку сна на источник AutoSleep и сохранённый вывод того же ежедневного анализа; GET не вызывает модель. Изменившиеся сон/ВСР/история маркируют вывод как устаревший, ошибки и отсутствие анализа видимы."
+      status: holds
+      check:
+        file: tests/unit/test_getting_started.py
+        present: ["def test_autosleep_replaces_oura_setup_card_without_oura_token", "def test_home_shows_cached_analysis_and_escapes_html", "def test_newer_oura_source_retains_legacy_card"]
     - id: write_guard_primary_only
       claim: "Дашборд в режиме записи fail-fast на не-primary (raise на старте без ALLOW_WRITE_NONPRIMARY), защищая канон от split-brain через iCloud — 14 POST-эндпоинтов пишут прямым sqlite3 (census 2026-09-26; PUT/DELETE/PATCH=0). История цифры: 31 (Sprint 5/F-111) → 16 (снят experiments-эндпоинт, 2026-07-10, BL-EXP-1) → 15 (снята правка периодов со страницей /events) → 14 (снята правка консультаций со страницей /consultations; обе 2026-09-26)."
       status: holds
@@ -1536,6 +1554,18 @@
     - brief_cards.py::from_season_food
     - brief_cards.py::from_trail
   invariants:
+    - id: autosleep_reasoning
+      claim: "согласованные оценки AutoSleep передаются на вход ежедневной модели, MDT и контекста отчёта за период; они остаются оценками отдельного источника без порогов/средних стадий Watch."
+      status: holds
+      check:
+        file: tests/integration/test_autosleep_report_data.py
+        present: ["def test_autosleep_inputs_reach_daily_model_before_answer", "def test_autosleep_inputs_reach_mdt_model_without_provider_calls", "def test_period_context_includes_dated_autosleep_evidence"]
+    - id: autosleep_factual_footer
+      claim: "Дополнение 2026-11-17: оценки качества/глубокого сна AutoSleep выводятся после нарратива как факты источника, не стадии Watch и не клиническое заключение. Модель, промпты, пороги и статистические колонки не меняются. При смене снимка или ошибке чтения отсутствие дополнения объясняется явно."
+      status: holds
+      check:
+        file: tests/integration/test_autosleep_report_data.py
+        present: ["def test_footer_reaches_actual_report_without_model_call", "def test_changed_snapshot_does_not_append_stale_values", "def test_unavailable_optional_storage_keeps_report"]
     - id: two_lanes_not_multiplicative
       claim: "Допуск — две независимые полосы (safety/routine), НЕ произведение relevance×novelty×importance (оно занулило бы низконовизненный safety-сигнал)."
       status: holds

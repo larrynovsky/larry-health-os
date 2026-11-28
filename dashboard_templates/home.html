@@ -52,6 +52,14 @@
   {% if c.state in ('not', 'broken') %}<dl class="card-fields"><dt>{{ board.page['need'] }}</dt><dd>{{ c.need }}</dd></dl>{% endif %}
   <p class="gs-status {% if c.state == 'broken' %}gs-status--broken{% endif %}">{{ c.status }}</p>
   {% if c.progress is not none %}<div class="gs-bar" role="progressbar" aria-valuenow="{{ (c.progress * 100) | round | int }}" aria-valuemin="0" aria-valuemax="100"><i style="width: {{ [c.progress * 100, 3] | max }}%"></i></div>{% endif %}
+  {% if c.analysis %}
+  <div class="gs-sleep-analysis">
+    <h5>{{ c.analysis_title }}</h5>
+    {% if not c.analysis.fresh %}<p class="gs-status gs-status--broken">{{ c.analysis_stale }}</p>{% endif %}
+    <p style="white-space: pre-line">{{ c.analysis.text }}</p>
+    <span class="card-meta"><time>{{ c.analysis.day }}</time> · {{ c.analysis.generated_at }}</span>
+  </div>
+  {% endif %}
   {% if c.receipt %}<span class="card-meta gs-receipt"><time>{{ c.receipt }}</time></span>{% endif %}
   {% if c.note %}<div class="gs-note gs-note--{{ c.note.kind }}">{{ c.note.text }}</div>{% endif %}
   {% if c.primary or c.secondary %}<div class="card-foot">{{ gs_primary(c.primary) }}{{ gs_secondary(c) }}</div>{% endif %}

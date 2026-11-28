@@ -1196,6 +1196,29 @@ def _known_lifestyle_facts(profile: dict) -> list[str]:
             if routine.get(key) not in (None, "", [], {})]
 
 
+
+def _autosleep_snapshot_for_report(target):
+    import sqlite3
+    import metrics_db
+    try:
+        return metrics_db.get_autosleep_report_snapshot(str(target)), False
+    except (sqlite3.Error, ValueError, TypeError) as exc:
+        log.error('autosleep report read failed type=%s',type(exc).__name__)
+        return None, True
+
+
+def _append_autosleep_report_data(report, target, initial):
+    from autosleep_payload import format_report_estimates
+    snapshot, failed = initial
+    current, current_failed = _autosleep_snapshot_for_report(target)
+    if failed or current_failed:
+        extra = 'Дополнительные оценки AutoSleep сейчас недоступны из-за ошибки чтения данных.'
+    elif (snapshot or {}).get('snapshot_id') != (current or {}).get('snapshot_id'):
+        extra = 'Оценки AutoSleep обновились во время подготовки отчёта; в этот отчёт они не включены.'
+    else:
+        extra = format_report_estimates(snapshot,day=str(target))
+    return report + ('\n\n' + extra if extra else '')
+
 def generate_daily_report(target: date = None, gate_sink: dict = None) -> str:
     """
     Ежедневный утренний отчёт: lifestyle-агенты → GP синтез.
@@ -1211,12 +1234,25 @@ def generate_daily_report(target: date = None, gate_sink: dict = None) -> str:
     sleep_date    = target
     activity_date = target - timedelta(days=1)
 
+    autosleep_snapshot = _autosleep_snapshot_for_report(target)
+    import metrics_db
+    import sqlite3
+    try:
+        autosleep_basis = metrics_db.get_autosleep_analysis_basis(str(target))
+    except (ValueError, TypeError, sqlite3.Error) as exc:
+        log.error("autosleep analysis basis failed type=%s",type(exc).__name__)
+        autosleep_basis = None
     import lifestyle_agents as la
     briefs = la.run_lifestyle_agents(sleep_date, activity_date)
+    from hae_snapshot_policy import report_quality_notice
+    sleep_day_data = db.get_day(str(sleep_date))
+    activity_day_data = db.get_day(str(activity_date))
+    quality_notice = report_quality_notice(sleep_day_data, activity_day_data)
 
     if not briefs:
         log.info(f"Daily report: нет данных от lifestyle-агентов за {target}")
-        return i18n.t("gp.report.no_sensor_data", date=target), None
+        report = (quality_notice + "\n\n" if quality_notice else "") + i18n.t("gp.report.no_sensor_data", date=target)
+        return _append_autosleep_report_data(report,target,autosleep_snapshot), None
 
     # ── Анти-повтор гейт (флаг MORNING_BRIEF_GATE) ───────────────────────
     # Флаг OFF → _shown=None → все гейты ниже no-op (бриф ровно как раньше).
@@ -1555,6 +1591,8 @@ def generate_daily_report(target: date = None, gate_sink: dict = None) -> str:
             context_lines.append("")
 
     user_content = "\n".join(context_lines)
+    if quality_notice:
+        user_content += "\n\nКАЧЕСТВО ДАННЫХ: " + quality_notice + " Не подставляй вместо отсутствующих итогов числа из старых отчётов."
 
     # Геном-рамка в промпте только когда реально одобрен геном-ген (карта genome:*).
     # sleep:deep:below_band (находка) больше НЕ открывает геном-рамку — ген называем
@@ -1562,11 +1600,22 @@ def generate_daily_report(target: date = None, gate_sink: dict = None) -> str:
     _genome_in_scope = (_shown is None) or any(
         k.startswith("genome:") for k in _shown)
 
+    if autosleep_basis is not None:
+        from autosleep_analysis import request_text
+        try:
+            user_content += request_text(autosleep_basis)
+        except (ValueError,TypeError) as exc:
+            log.error("autosleep analysis input unavailable type=%s",type(exc).__name__)
+            autosleep_basis = None
+    system_prompt = _build_gp_daily_prompt(genome_in_scope=_genome_in_scope)
+    selected_model = hai_core.get_model("sonnet")
+    import hashlib
+    autosleep_context_id = hashlib.sha256((str(selected_model)+system_prompt+user_content).encode()).hexdigest()
     client = _get_client()
     response = client.messages.create(task="gp_agent.generate_daily_report",
-        model=hai_core.get_model("sonnet"),
+        model=selected_model,
         max_tokens=1500,   # было 700 — обрезало при насыщенном контексте
-        system=_build_gp_daily_prompt(genome_in_scope=_genome_in_scope),
+        system=system_prompt,
         messages=[{"role": "user", "content": user_content}]
     )
     report = llm_client.answer_text(response).strip()
@@ -1641,7 +1690,27 @@ def generate_daily_report(target: date = None, gate_sink: dict = None) -> str:
 
     # Автотриаж метрик → задачи человеку снят 28.09 (см. комментарий у compute_step_target).
 
-    return report, sn_result
+    if autosleep_basis is not None:
+        from autosleep_analysis import extract_text,evidence_id
+        report, sleep_assessment = extract_text(report)
+        if sleep_assessment is None:
+            log.warning("autosleep analysis section unavailable date=%s",target)
+        else:
+            try:
+                current_basis = metrics_db.get_autosleep_analysis_basis(str(target))
+                if current_basis is None or evidence_id(current_basis)!=evidence_id(autosleep_basis):
+                    log.warning("autosleep analysis basis changed date=%s",target)
+                else:
+                    from agent_reports_db import save_autosleep_analysis
+                    from _time_inject import get_utcnow
+                    from datetime import timezone
+                    save_autosleep_analysis(str(target),evidence_id(autosleep_basis),sleep_assessment,
+                                           generated_at=get_utcnow().replace(tzinfo=timezone.utc).isoformat(),context_id=autosleep_context_id)
+            except (ValueError,TypeError,sqlite3.Error,OSError) as exc:
+                log.error("autosleep analysis persistence unavailable type=%s",type(exc).__name__)
+    if quality_notice:
+        report = quality_notice + "\n\n" + report
+    return _append_autosleep_report_data(report,target,autosleep_snapshot), sn_result
 
 
 # ── Experiment check runner ───────────────────────────────────────────────────

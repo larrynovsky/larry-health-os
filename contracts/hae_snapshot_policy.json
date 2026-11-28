@@ -1,0 +1,36 @@
+{
+  "module": "hae_snapshot_policy",
+  "public": [
+    "normalise_period",
+    "normalise_aggregation",
+    "describe_day",
+    "is_apple_sleep",
+    "has_other_primary",
+    "merge_day",
+    "trusted_for_day",
+    "report_quality_notice"
+  ],
+  "depends_on": [],
+  "disposability": {
+    "verdict": "disposable",
+    "rationale": "A deterministic coverage policy shared by the JSON importer and SQLite owner; no I/O or transport imports. Replaceable using input/output snapshots.",
+    "date": "2026-11-12",
+    "oracle": "tests/unit/test_hae_snapshot_policy.py",
+    "items": {
+      "D1": "Owns HAE snapshot completeness and replacement policy only.",
+      "D2": "Explicit data and evaluation dates, no ambient state.",
+      "D3": "Engineering coverage, no clinical thresholds or diagnoses.",
+      "D4": "No persistence, provider, scheduler or transport dependencies.",
+      "D5": "Unit tests cover partial, complete, corrected, duplicate, stale and other-source observations.",
+      "D6": "Importer and metrics_db call the same policy; integration tests exercise both representations."
+    }
+  },
+  "snapshot_contract": {
+    "owner": "metrics_db owns SQLite writes; importer owns JSON archive and serializes importer calls with flock.",
+    "read": "Protected metrics require declared calendar range and one daily row with timezone/midnight and expected units. Since Last Sync and unknown metadata are unverified. Today activity is day-to-date, never a prior-day total. The first query day cannot prove a complete cross-midnight sleep.",
+    "write": "Complete snapshots replace, never add. Older/replayed receipts cannot roll back a later snapshot. Lower corrected full snapshots are allowed. Other-source primaries are preserved.",
+    "privacy": "Only normalized period/aggregation, UTC receipt time, reference date and payload SHA enter coverage metadata. Reader excludes unverified medical payload.",
+    "failure": "Unverified derived quantities remain in raw archive and quarantine, absent from canonical reads. SQLite failures propagate, with type-only error logs and HTTP 503. JSON and SQLite are separate commits; retry is required after interrupted persistence, never a silent success.",
+    "source_isolation_2026_11_19": "AutoSleepDirect owns sleep only, never Apple activity. A complete prior-day Apple activity snapshot replaces day-to-date values even when direct sleep exists. Explicit activity owners and legacy independent providers remain protected. No changes to source sleep, thresholds or coverage validation. Regression: test_direct_sleep_source_does_not_claim_activity and test_closed_day_activity_after_direct_sleep_reaches_report_reader."
+  }
+}

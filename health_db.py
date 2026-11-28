@@ -4925,6 +4925,7 @@ from memory_db import (  # noqa: E402
 # ── Поток C (2026-06-27): домен agent_reports → agent_reports_db.py ──
 from agent_reports_db import (  # noqa: E402
     save_agent_report, get_agent_report, get_reports_with_findings,
+    save_autosleep_analysis, get_autosleep_analysis,
 )
 
 
@@ -4947,6 +4948,7 @@ from labs_db import (  # noqa: E402
 from metrics_db import (  # noqa: E402
     get_day, get_window, get_stats, get_metric_percentiles, upsert_metrics_from_json, build_context,
     render_all_metrics, metric_columns, data_sources, temp_missing_runs,
+    get_autosleep_analysis_basis, get_autosleep_report_snapshot, get_autosleep_source_status, upsert_autosleep_session,
 )
 
 

@@ -692,6 +692,14 @@ def _build_lifestyle_days_rows(end_date: date, period_days: int) -> list[str]:
             f"шаги {row.get('steps','—')} | "
             f"стресс {fmt_or(s_min)}м rec {fmt_or(r_min)}м ({ratio})"
         )
+        if s.get("_source") == "AutoSleepDirect":
+            from autosleep_payload import format_report_estimates
+            estimates = format_report_estimates(row.get("sleep_source_estimates"), day=str(d))
+            days_rows.append(f"    Источник сна {d}: AutoSleepDirect. " +
+                             (estimates or "Дополнительные оценки AutoSleep недоступны."))
+            days_rows.append("    Качественный сон AutoSleep — длительность, не readiness. "
+                             "Глубокий сон AutoSleep не сравнивается с порогами/средними стадий Watch/Oura; "
+                             "исторические Deep/REM в блоке трендов относятся к отдельному набору стадий.")
     return days_rows
 
 

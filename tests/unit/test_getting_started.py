@@ -262,3 +262,107 @@ def test_calendar_data_token_is_seen_without_reading_it(env):
     b = _board(env)
     assert _cap(b, "calendar")["state"] == "wait"
     assert "SENTINEL-SECRET-7f3a" not in repr(b)
+
+
+def _direct_sleep():
+ import metrics_db
+ from tests.unit.test_autosleep_payload import payload,NOW
+ metrics_db.upsert_autosleep_session(payload(),received_at=NOW,expected_timezone='Europe/Moscow')
+
+
+def _auto_board(env,today=date(2026,2,12),lang='ru'):
+ conn,secrets,data_dir=env
+ return gs.board(conn=conn,secrets=secrets,data_dir=data_dir,today=today,lang=lang)
+
+
+def test_autosleep_replaces_oura_setup_card_without_oura_token(env):
+ _direct_sleep();card=_cap(_auto_board(env),'oura')
+ assert card['title']=='Сон и восстановление · AutoSleep'
+ assert card['state']=='wait' and card['receipt']=='2026-02-12'
+ assert 'Oura' not in repr(card) and 'Личная норма' not in card['status']
+ assert 'Сохранённый анализ сна пока недоступен' in card['status']
+ en=_cap(_auto_board(env,lang='en'),'oura')
+ assert en['title']=='Sleep and recovery · AutoSleep'
+ assert 'medical analysis' in en['note']['text']
+
+
+def test_autosleep_card_waits_for_today_and_stale_source_is_broken(env):
+ _direct_sleep()
+ wait=_cap(_auto_board(env,date(2026,2,13)),'oura')
+ assert wait['state']=='wait' and wait['receipt']=='2026-02-12'
+ from metrics_db import SOURCE_STALE_DAYS
+ stale=_cap(_auto_board(env,date(2026,2,12)+timedelta(days=SOURCE_STALE_DAYS+1)),'oura')
+ assert stale['state']=='broken'
+ assert stale['primary']['text']=='Проверить отправку AutoSleep'
+ assert stale['primary']['href'].endswith('how-to/autosleep_analysis.md')
+
+
+def test_autosleep_card_rejects_incoherent_snapshot(env):
+ import json
+ _direct_sleep();conn,_,_=env
+ raw=json.loads(conn.execute("SELECT raw FROM daily_metrics WHERE date='2026-02-12'").fetchone()[0])
+ raw['autosleep']['hours']=5
+ conn.execute("UPDATE daily_metrics SET raw=? WHERE date='2026-02-12'",(json.dumps(raw),));conn.commit()
+ card=_cap(_auto_board(env),'oura')
+ assert card['state']=='broken' and 'не согласован' in card['status']
+
+
+def test_newer_oura_source_retains_legacy_card(env):
+ import health_db
+ _direct_sleep()
+ health_db.upsert_metrics_from_json('2026-02-13',{'sleep':{'totalSleep':8,'sleep_score':80,'source':'Oura'}},source='Oura')
+ card=_cap(_auto_board(env,date(2026,2,13)),'oura')
+ assert card['title']=='Сон и восстановление'
+ assert 'кольца Oura' in card['benefit']
+
+
+def test_future_autosleep_does_not_enable_dashboard_card(env):
+ _direct_sleep();card=_cap(_auto_board(env,date(2026,2,11)),'oura')
+ assert card['state']=='not' and card['title']=='Сон и восстановление'
+
+
+def test_home_renders_autosleep_replacement_not_oura_setup(dashboard_client,monkeypatch,tmp_path):
+ import re
+ client,_=dashboard_client
+ monkeypatch.setenv('HEALTH_SECRETS_DIR',str(tmp_path))
+ monkeypatch.setattr(gs,'get_today',lambda:date(2026,2,12))
+ _direct_sleep()
+ response=client.get('/')
+ assert response.status_code==200
+ card=re.search(r'<article[^>]*data-cap="oura"[^>]*>(.*?)</article>',response.text,re.S).group(1)
+ assert 'Сон и восстановление · AutoSleep' in card and '2026-02-12' in card
+ assert 'Как подключить Oura' not in card and 'Данных ещё не было' not in card
+ assert 'Сохранённый анализ сна пока недоступен' in card
+
+
+def test_home_shows_cached_analysis_and_escapes_html(dashboard_client,monkeypatch,tmp_path):
+ import re,metrics_db,agent_reports_db,gp_agent
+ from autosleep_analysis import evidence_id
+ client,_=dashboard_client;monkeypatch.setenv('HEALTH_SECRETS_DIR',str(tmp_path))
+ monkeypatch.setattr(gs,'get_today',lambda:date(2026,2,12));_direct_sleep()
+ basis=metrics_db.get_autosleep_analysis_basis('2026-02-12')
+ agent_reports_db.save_autosleep_analysis('2026-02-12',evidence_id(basis),'Синтетический анализ: ВСР за предыдущий день. <script>unsafe()</script>',
+ generated_at='2026-02-12T09:00:00+00:00',context_id='c'*64)
+ def forbidden():raise AssertionError('Dashboard must not call a model')
+ monkeypatch.setattr(gp_agent,'_get_client',forbidden)
+ response=client.get('/')
+ card=re.search(r'<article[^>]*data-cap="oura"[^>]*>(.*?)</article>',response.text,re.S).group(1)
+ assert 'Анализ качества сна' in card and 'ВСР за предыдущий день' in card
+ assert '&lt;script&gt;' in card and '<script>unsafe' not in card
+ assert 'Сохранённый анализ сна пока недоступен' not in card
+ # Editing a basis input must make the cached conclusion visibly outdated.
+ import health_db
+ health_db.upsert_metrics_from_json('2026-02-11',{'hrv':{'avg':55,'unit':'ms','source':'Synthetic'}},source='AppleHealth')
+ response=client.get('/');assert 'Устаревший вывод' in response.text
+
+
+def test_corrupt_cached_analysis_is_explicit_without_breaking_other_cards(env):
+ import json,agent_reports_db,metrics_db
+ from autosleep_analysis import evidence_id
+ _direct_sleep();basis=metrics_db.get_autosleep_analysis_basis('2026-02-12')
+ agent_reports_db.save_autosleep_analysis('2026-02-12',evidence_id(basis),'Synthetic',
+ generated_at='2026-02-12T09:00:00+00:00',context_id='c'*64)
+ conn,_,_=env;conn.execute("UPDATE agent_reports SET raw_output='[]' WHERE agent_type='autosleep_analysis'");conn.commit()
+ b=_auto_board(env);card=_cap(b,'oura')
+ assert card['state']=='broken' and 'техническая ошибка' in card['status']
+ assert len(b['caps'])==len(gs.JUDGES)

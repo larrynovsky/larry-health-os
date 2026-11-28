@@ -110,11 +110,60 @@
   "sleep_read_contract": {
     "date": "2026-11-08",
     "owner": "metrics_db (health_db compatibility facade)",
-    "read": "get_day reconstructs sleep from daily_metrics sleep columns only when raw.sleep is absent/empty. Hours stay hours; missing stages are None. source is AppleHealth when the Apple witness matches total, otherwise flat. Existing raw.sleep is unchanged.",
-    "write": "AppleHealth sleep updates replace prior Apple flat values, never a present raw.sleep block. Non-null fields only. Repeated identical imports are idempotent.",
+    "read": "get_day prefers current canonical raw.apple_health.sleep when no other-source primary exists, then falls back to flat columns. It applies the HAE coverage gate before returning measurements. Missing stages remain None.",
+    "write": "AppleHealth snapshot replacement follows hae_snapshot_contract when coverage metadata is present. Legacy unmarked domain callers retain compatibility. A known Apple raw.sleep may be superseded; other-source sleep remains primary.",
     "late_data": "get_day reads current SQLite data on every call. Replacing partial Apple sleep makes the next consumer see fresh data without a dirty flag, report rewrite, or automatic resend.",
-    "archive": "Daily JSON format is unchanged. migrate_all_json passes the complete payload once: Oura if source=Oura, sleep has contributors or source=Oura, or an Oura-only key is present (readiness_score, resilience, stress, hrv_balance, body_temperature, recovery_index, breathing_disturbance); otherwise AppleHealth. It does not repair previously mislabelled database rows.",
+    "archive": "JSON carries normalized HAE quality/receipt metadata; replay retains its coverage, so unverified quantities cannot become canonical through migration. Raw REST packets are preserved unchanged.",
     "failures": "Database writes roll back together. Importer logs SQLite failures and retains the source archive for replay. JSON archive and SQLite are not a cross-store atomic transaction.",
     "oracle": "tests/integration/test_uc_a_03_hae_merge.py::test_apple_sleep_read_late_update_and_oura_shape"
+  },
+  "hae_snapshot_contract": {
+    "date": "2026-11-12",
+    "owner": "metrics_db; facade health_db",
+    "operations": [
+      "upsert_metrics_from_json",
+      "get_day"
+    ],
+    "read": "get_day excludes unverified HAE cumulative and sleep quantities, including apple_health witness fields, and returns _hae_pending_fields. Day-to-date activity expires as a completed-day observation after midnight. Unverified payloads/receipts are never exposed by this reader.",
+    "write": "Canonical accepted HAE snapshots and coverage metadata commit in the existing transaction; unsupported Apple-derived flat fields become NULL. Other-source primary metrics remain intact. Oura writes retire superseded HAE quality flags for their fields. No schema migration.",
+    "dependencies": "hae_snapshot_policy is pure and has no reverse dependency; import_apple_health uses the existing facade.",
+    "oracle": "tests/integration/test_hae_snapshots.py"
+  },
+  "autosleep_direct": {
+    "date": "2026-11-15",
+    "owner": "metrics_db.upsert_autosleep_session",
+    "reads_writes": "Existing daily_metrics row only, no schema changes. Validated snapshot, prior snapshot audit and all owned sleep columns commit in one transaction. Raw normalized archive remains transport provenance.",
+    "source_policy": "AutoSleep replaces Apple-derived sleep; independent Oura/unknown flat primary conflicts. AutoSleep duration and start/end are canonical. AutoSleep deep/quality stay namespaced raw estimates and are not Apple stages. Canonical deep/rem/core/awake/inBed/score/efficiency are cleared to avoid source mixing.",
+    "read_model": "get_day exposes totals/times and, as of 2026-11-22, a bounded sleep_source_estimates snapshot only for coherent selected AutoSleepDirect sleep. Raw autosleep/history remain excluded. No change to stage/statistical columns. Optional invalid estimate snapshot is omitted with an explicit unavailable flag and type-only log.",
+    "retry": "Identical content fingerprint does not write again. Older/equal-time differing revision is conflict; later corrected snapshots may be lower. Date is session end, not upload date.",
+    "failure": "Validation and conflict -> no domain changes. Storage error rolls back canonical mutation and audit; no success acknowledged.",
+    "oracle": "tests/integration/test_autosleep_direct.py"
+  },
+  "autosleep_report_query": {
+    "date": "2026-11-17",
+    "owner": "metrics_db.get_autosleep_report_snapshot",
+    "contract": "Read-only bounded snapshot from this tenant daily_metrics row. Require canonical AutoSleepDirect, matching day/hours/start/end and snapshot ID. Return only day/source/id/hours/whitelisted estimates. Different selected source -> None; inconsistent storage/JSON errors propagate. Does not expand get_day with audit/history or change statistical columns. As of 2026-11-22 the same owner-private pure validator supplies get_day.sleep_source_estimates. No history or arbitrary raw fields are exposed; no extra connection is opened for that validation.",
+    "oracle": "tests/integration/test_autosleep_report_data.py"
+  },
+  "autosleep_analysis_basis": {
+    "date": "2026-11-22",
+    "owner": "metrics_db",
+    "public": [
+      "AutoSleepSourceStatus",
+      "get_autosleep_source_status",
+      "get_autosleep_analysis_basis"
+    ],
+    "contract": "Read-only tenant-bound source status and basis. AutoSleep presentation requires accepted selected direct-source records; a newer explicit Oura primary retains Oura. Apple fallback does not erase existing direct integration. Future source days excluded; data age uses existing SOURCE_STALE_DAYS. Analysis basis uses one bounded SQL result (previous 30 days plus current), selected AutoSleep estimates, dated prior-day HRV/RHR with explicit canonical units. Own-source descriptive baselines exclude today and foreign providers; each field has n. No clinical thresholds, schema or clinical data writes.",
+    "oracle": "tests/unit/test_getting_started.py and tests/integration/test_autosleep_report_data.py"
+  },
+  "autosleep_assessment_store": {
+    "date": "2026-11-22",
+    "owner": "agent_reports_db",
+    "public": [
+      "save_autosleep_analysis",
+      "get_autosleep_analysis"
+    ],
+    "contract": "Immutable generated analysis in existing agent_reports, separate agent_type and has_findings=0. BEGIN IMMEDIATE serializes dedup+insert; record contains schema/source/evidence/context fingerprints/generation time and text and serves as audit in the same commit. No migration. Same evidence+context retries return prior id; changed context creates revision. Read operation uses caller tenant connection and marks changed evidence stale. No delivery acknowledgement or clinical validation is inferred.",
+    "oracle": "tests/integration/test_autosleep_report_data.py"
   }
 }

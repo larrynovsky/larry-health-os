@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/data_ingestion.md sha256:d7febd65fffa -->
+<!-- translation-of: docs/explanation/data_ingestion.md sha256:4d380597946c -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](data_ingestion.md)
@@ -50,3 +50,23 @@ The technical structure of the database is described in `health_db.py` — that 
 The intent of the subsystem as a whole — why it is designed this way and which invariants it holds — is recorded in `subsystem_intent.yaml`. This is a document of intent: it says not how the code is structured, but why it is structured that way.
 
 Together these two files form a pair: one answers the question "what is happening", the other answers "what for".
+
+## Health Auto Export completeness (change dated 2026-11-12)
+
+Receipt is distinct from complete coverage. Ingest retains the raw JSON plus a `.context` sidecar containing only normalized calendar range, aggregation and receipt dates, without authorization or names. `hae_snapshot_policy` is pure and shared by JSON import and the SQLite owner `metrics_db`; it has no transport, model or scheduling dependencies.
+
+Daily totals require a declared calendar range (Default: yesterday and today), daily grouping, expected units and one daily midnight row per metric. Since Last Sync, unknown headers, hourly grouping or multiple sources do not prove completeness. The first query day cannot establish a complete cross-midnight sleep. Today's activity is day-to-date and expires as a daily observation after midnight. Partial packets never replace full snapshots and overlapping aggregates are never added. A later corrected full snapshot may be lower; replay cannot revert a newer snapshot.
+
+Unverified derived quantities are excluded from the public reader and flat statistical columns while raw observations remain archived. Independent source primaries remain intact. Reports explain incomplete export. SQLite failure logs only its type and returns HTTP 503. JSON and SQLite are separate commits: interrupted persistence requires retry and is never acknowledged as success. Oracles: `tests/unit/test_hae_snapshot_policy.py`, `tests/integration/test_hae_snapshots.py`.
+
+## Direct AutoSleep (2026-11-15)
+
+`POST /hae/autosleep` accepts a validated `larry.autosleep.v1` Shortcuts snapshot using the existing installation-specific ingest credential. Authentication precedes body reading; the size limit is 64 KiB. Pure `autosleep_payload` has no storage or transport dependencies. Clock and expected tenant timezone are explicit. Input includes Time Asleep, optional Sleep Rings, timezone and phone capture time. Russian keys, decimal commas and localized AM/PM dates are supported; ambiguous DST wall times are rejected.
+
+`metrics_db.upsert_autosleep_session` owns validation at the write boundary. The date is session end, not upload day. Snapshot mutation and audit commit together in existing daily_metrics. Oura and unknown independent primary sources cause conflict. Apple-derived sleep is replaced by labelled AutoSleep; old evidence remains archived while Apple stages/score/efficiency are cleared. The `get_day` reader keeps AutoSleep deep and quality as source estimates. Apple Watch stage fields are empty for direct AutoSleep. Naps are not inferred from daily totals; association between Sleep and the main session requires a real Shortcuts sample check.
+
+Content fingerprints make retries idempotent; stale revisions cannot revert newer data. Invalid/stale snapshots are rejected. Protocol tolerances: hundredth-hour rounding, 5 minute phone-clock skew and 2 day freshness matching HAE. These are not clinical thresholds. Normalized archives exclude arbitrary notes, tokens and identifiers. Storage failure returns 503 and logs its type only. HAE cannot replace direct-source sleep or fill its stages from Watch. Report readers see the confirmed snapshot on their next run. Direct import sends no messages and makes no model calls.
+
+## Independent sleep and activity sources (2026-11-19)
+
+AutoSleepDirect owns sleep only. Direct sleep does not freeze Apple Health steps or other activity: a confirmed closed-day snapshot replaces day-to-date data. Explicit activity owners and the legacy independent-source guard remain protected. Oracle: tests/integration/test_hae_snapshots.py::test_closed_day_activity_after_direct_sleep_reaches_report_reader; replay neither adds totals nor changes direct sleep.

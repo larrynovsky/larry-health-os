@@ -202,6 +202,15 @@ states:
 
 # Тексты состояний. {n}, {need}, {date}, {left}, {age} подставляет судья.
 texts:
+  autosleep.analysis_error: {ru: "Данные сна сохранены, но прочитать аналитику не удалось: техническая ошибка.", en: "Sleep data are stored, but the assessment could not be read due to a technical error."}
+  autosleep.analysis_pending: {ru: "Данные AutoSleep приняты. Сохранённый анализ сна пока недоступен.", en: "AutoSleep data accepted. A saved sleep assessment is not available yet."}
+  autosleep.analysis_stale: {ru: "Данные изменились после анализа. Прежний вывод помечен как устаревший.", en: "Data changed after assessment. The previous conclusion is marked outdated."}
+
+  autosleep.ok: {"ru": "Приняты длительность и дополнительные оценки AutoSleep; дней со снимками: {n}.", "en": "Duration and additional AutoSleep estimates received; snapshot days: {n}."}
+  autosleep.basic: {"ru": "Принята длительность сна; дополнительные оценки AutoSleep не переданы.", "en": "Sleep duration received; additional AutoSleep estimates were not supplied."}
+  autosleep.wait: {"ru": "Сегодняшний снимок AutoSleep ещё не принят. Ниже — дата последнего принятого снимка.", "en": "Today’s AutoSleep snapshot has not been accepted. The last accepted date is shown below."}
+  autosleep.stale: {"ru": "Новых данных AutoSleep нет {age} дн. Проверьте автоматизацию, адрес Mac и ответ сервера.", "en": "No new AutoSleep data for {age} days. Check the automation, Mac address and server response."}
+  autosleep.invalid: {"ru": "Последний снимок AutoSleep не согласован с выбранным сном. Данные требуют проверки.", "en": "The latest AutoSleep snapshot conflicts with the selected sleep. Check the data."}
   about.done:        {ru: "Пройдено", en: "Done"}
   about.started:     {ru: "Начато, не закончено — продолжить можно той же командой", en: "Started, not finished — the same command continues it"}
   about.none:        {ru: "Бот ждёт /start", en: "The bot is waiting for /start"}
@@ -250,6 +259,9 @@ texts:
 
 # Тексты самой страницы. {ok}/{total}/{title} подставляет getting_started.board.
 page:
+  autosleep.analysis_title: {ru: "Анализ качества сна", en: "Sleep quality assessment"}
+  autosleep.analysis_stale: {ru: "Устаревший вывод — ожидается анализ свежих данных", en: "Outdated assessment — waiting for fresh analysis"}
+
   answer.count:   {ru: "Работают {ok} из {total} возможностей.", en: "{ok} of {total} capabilities are working."}
   answer.idle:    {ru: "Не работает: {names}.", en: "Not working yet: {names}."}
   answer.pending: {ru: "Ждут вас: {names}.", en: "Waiting for you: {names}."}
@@ -277,3 +289,17 @@ page:
   legacy:         {ru: "разделы", en: "sections"}
   legacy.summary: {ru: "сколько записей в каждом разделе", en: "how many records each section holds"}
   howto:          {ru: "Инструкция", en: "Instructions"}
+
+# Optional replacement of the existing sleep card: accepted AutoSleep source only.
+variants:
+  autosleep:
+    title: {ru: "Сон и восстановление · AutoSleep", en: "Sleep and recovery · AutoSleep"}
+    benefit: {ru: "Продолжительность сна и собственные оценки глубокого и качественного сна из AutoSleep.", en: "Sleep duration and AutoSleep's own deep and quality sleep estimates."}
+    need: {ru: "Прямая отправка Time Asleep и Sleep Rings через «Команды» iPhone; снимок должен быть принят Larry.", en: "Direct Time Asleep and Sleep Rings delivery through iPhone Shortcuts; Larry must accept the snapshot."}
+    action: {ru: "Как подключить AutoSleep", en: "Connect AutoSleep"}
+    broken_action: {ru: "Проверить отправку AutoSleep", en: "Check AutoSleep delivery"}
+    howto: how-to/autosleep_analysis.md
+    howto_label: {ru: "Как проверить AutoSleep", en: "Check AutoSleep"}
+    note:
+      kind: info
+      text: {ru: "Это состояние приёма данных, не подтверждение медицинского анализа. Качественный сон — длительность; глубокий сон AutoSleep — оценка приложения. REM прямой канал не передаёт.", en: "This is data receipt, not confirmation of medical analysis. Quality is a duration; deep sleep is an app estimate. The direct channel does not supply REM."}

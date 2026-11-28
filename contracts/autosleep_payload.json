@@ -1,0 +1,34 @@
+{
+  "module": "autosleep_payload",
+  "public": [
+    "parse_snapshot",
+    "format_report_estimates"
+  ],
+  "depends_on": [],
+  "disposability": {
+    "verdict": "disposable",
+    "date": "2026-11-15",
+    "oracle": "tests/unit/test_autosleep_payload.py",
+    "rationale": "Pure validation of an explicit Shortcuts snapshot; independently replaceable from its observable contract.",
+    "items": {
+      "D1": "Owns parsing and validation of AutoSleep source snapshots, not transport/storage.",
+      "D2": "Clock and expected tenant timezone are explicit inputs.",
+      "D3": "Engineering freshness/rounding only; AutoSleep estimates never promoted to Apple sleep stages.",
+      "D4": "Only Python standard library; no patient paths, secrets, models or network.",
+      "D5": "Synthetic locale, freshness, duration and mismatch controls.",
+      "D6": "Named validated result consumed by the existing SQLite owner and transport adapter."
+    }
+  },
+  "contract": {
+    "version": "larry.autosleep.v1",
+    "input": "schema, timezone, ISO captured_at, time_asleep dictionary (localized Russian or English), optional sleep_rings dictionary. No device/person identifiers.",
+    "result": "AutoSleepSession: session-end day in tenant zone, explicit-offset start/end, hours, captured_at, timezone, namespaced estimates and content fingerprint.",
+    "validation": "Finite positive sleep within session elapsed time +0.01 h rounding; elapsed <=24h. Explicit tenant zone; localized AM/PM allowed only without DST ambiguity. Session end <=capture, phone capture <=receipt+5min; both capture and sleep end <=2days old. Rings duration agrees within 0.011h.",
+    "failure": "ValueError codes only; no persistence or effects. Missing/stale/contradictory evidence rejected, never treated as zero sleep."
+  },
+  "report_renderer": {
+    "date": "2026-11-17",
+    "contract": "Pure factual footer from coherent source-labelled snapshot. Target day and direct-source marker required; absent/invalid values omitted, measured zero retained. Rounded decimal-hour exports displayed as approximate minutes; quality is duration, not a clinical score. No Apple-stage thresholds or interpretation. As of 2026-11-22 this pure renderer is also used to label evidence before reasoning; it does not perform or validate clinical interpretation.",
+    "oracle": "tests/integration/test_autosleep_report_data.py"
+  }
+}

@@ -8,7 +8,8 @@
     "has_other_primary",
     "merge_day",
     "trusted_for_day",
-    "report_quality_notice"
+    "report_quality_notice",
+    "restore_provisional"
   ],
   "depends_on": [],
   "disposability": {
@@ -27,10 +28,10 @@
   },
   "snapshot_contract": {
     "owner": "metrics_db owns SQLite writes; importer owns JSON archive and serializes importer calls with flock.",
-    "read": "Protected metrics require declared calendar range and one daily row with timezone/midnight and expected units. Since Last Sync and unknown metadata are unverified. Today activity is day-to-date, never a prior-day total. The first query day cannot prove a complete cross-midnight sleep.",
-    "write": "Complete snapshots replace, never add. Older/replayed receipts cannot roll back a later snapshot. Lower corrected full snapshots are allowed. Other-source primaries are preserved.",
-    "privacy": "Only normalized period/aggregation, UTC receipt time, reference date and payload SHA enter coverage metadata. Reader excludes unverified medical payload.",
-    "failure": "Unverified derived quantities remain in raw archive and quarantine, absent from canonical reads. SQLite failures propagate, with type-only error logs and HTTP 503. JSON and SQLite are separate commits; retry is required after interrupted persistence, never a silent success.",
+    "read": "Provisional observations remain visible in daily views with per-metric coverage. Only a declared calendar range and daily shape confirm a closed day. Day-to-date becomes provisional after midnight.",
+    "write": "Replace with confirmed snapshots or newer provisional observations before confirmation. Never add overlapping packets or roll back by replay. Invalid values and partial packets do not erase previously available observations.",
+    "privacy": "Only approved normalized metadata is stored. Internal receipts and provisional evidence archives are excluded from the public daily reader.",
+    "failure": "SQLite failures propagate as HTTP 503 with type-only logs. JSON and SQLite commit separately. Retries cannot promote provisional values to confirmed totals.",
     "source_isolation_2026_11_19": "AutoSleepDirect owns sleep only, never Apple activity. A complete prior-day Apple activity snapshot replaces day-to-date values even when direct sleep exists. Explicit activity owners and legacy independent providers remain protected. No changes to source sleep, thresholds or coverage validation. Regression: test_direct_sleep_source_does_not_claim_activity and test_closed_day_activity_after_direct_sleep_reaches_report_reader."
   }
 }

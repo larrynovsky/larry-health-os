@@ -1,7 +1,7 @@
 """Pure coverage policy for HAE daily snapshots; no database, transport or model access.
 
 Hourly/since-sync aggregates cannot be reconstructed by adding overlapping packets.
-Only a declared calendar-range, daily aggregate may replace a canonical daily total.
+A declared calendar-range daily aggregate wins over provisional observations.
 Raw observations remain in the existing archive; this module classifies derived views.
 """
 from __future__ import annotations
@@ -67,13 +67,16 @@ def describe_day(day: str, summary: dict, shapes: dict, context: ExportContext,
     result = {}
     for key in PROTECTED & summary.keys():
         shape = shapes.get(key) or {}
-        single_day = shape.get('count') == 1 and shape.get('midnight') is True and shape.get('unit_ok') is True
+        single_day = (shape.get('count') == 1 and shape.get('midnight') is True
+                      and shape.get('unit_ok') is True)
         value = summary[key]
         numeric = value.get('totalSleep') if key == 'sleep' and isinstance(value, dict) else value
         valid = isinstance(numeric, (int, float)) and not isinstance(numeric, bool) and math.isfinite(numeric) and numeric >= 0
         state, reason = 'partial', 'range_or_aggregation_not_full'
-        if not single_day or not valid:
-            reason = 'ambiguous_daily_shape_or_units'
+        if not valid or shape.get('unit_ok') is False:
+            reason = 'invalid_units_or_value'
+        elif not single_day:
+            reason = 'ambiguous_daily_shape'
         elif declared and daily and start <= target <= end:
             if key == 'sleep':
                 # First query day may clip a night beginning before midnight.
@@ -125,47 +128,103 @@ def _valid_coverage(meta):
         return False
 
 
-def merge_day(existing: dict, incoming: dict, day: str) -> dict:
-    """Merge only protected quantities + quality metadata; inputs are never mutated.
+def _received(meta):
+    try:
+        stamp = datetime.fromisoformat(meta.get('received_at', ''))
+        return stamp if stamp.utcoffset() is not None else None
+    except (TypeError, ValueError):
+        return None
 
-    No metadata is legacy compatibility for explicit domain callers. Real parsers always
-    attach metadata. Once a day is guarded, unmarked imports cannot bypass its guard.
+
+def _valid_value(key, value):
+    if key == 'sleep':
+        value = value.get('totalSleep') if isinstance(value, dict) else None
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and value >= 0)
+
+
+def restore_provisional(day: dict) -> dict:
+    """Recover previously hidden Apple observations on read or on the next import."""
+    values = {}
+    for key, observations in (day.get('_hae_unverified') or {}).items():
+        if key not in PROTECTED or key in day or not isinstance(observations, dict):
+            continue
+        meta = (day.get('_hae_quality') or {}).get(key) or {}
+        if meta.get('state') != 'partial' or has_other_primary(day, key):
+            continue
+        for name in ('previous', 'latest'):
+            if name == 'latest' and meta.get('reason') in {'invalid_value', 'invalid_units_or_value'}:
+                continue
+            if _valid_value(key, observations.get(name)):
+                values[key] = deepcopy(observations[name])
+                break
+    return values
+
+
+def merge_day(existing: dict, incoming: dict, day: str) -> dict:
+    """Keep the best snapshot for each quantity without summing overlapping packets.
+
+    Complete snapshots take precedence. Before one arrives, keep the newest valid
+    observation, tagged provisional. Unmarked domain writes retain compatibility
+    until a day has coverage metadata.
     """
-    out = {k: deepcopy(existing[k]) for k in PROTECTED if k in existing}
+    out = restore_provisional(existing)
+    out.update({k: deepcopy(existing[k]) for k in PROTECTED if k in existing})
     quality = deepcopy(existing.get('_hae_quality') or {})
     pending = deepcopy(existing.get('_hae_unverified') or {})
     receipts = deepcopy(existing.get('_hae_receipts') or {})
     meta = incoming.get('_hae_export')
     if meta is None and '_hae_quality' in incoming:
-        meta = incoming['_hae_quality']  # replay of our canonical JSON archive, not HTTP input
-    guarded = isinstance(meta, dict) or bool(quality)
-    if not guarded:
-        out.update({k: deepcopy(incoming[k]) for k in PROTECTED if k in incoming and incoming[k] is not None})
+        meta = incoming['_hae_quality']  # canonical archive replay, not HTTP input
+    if not isinstance(meta, dict) and not quality:
+        out.update({k: deepcopy(incoming[k]) for k in PROTECTED if incoming.get(k) is not None})
         return out
+
     for key in PROTECTED & incoming.keys():
         if has_other_primary(existing, key):
             continue
         current = quality.get(key) or {}
         candidate = (meta or {}).get(key) or {'state': 'partial', 'reason': 'coverage_unknown'}
-        numeric = incoming[key].get('totalSleep') if key == 'sleep' and isinstance(incoming[key], dict) else incoming[key]
-        value_ok = isinstance(numeric, (int, float)) and not isinstance(numeric, bool) and math.isfinite(numeric) and numeric >= 0
-        good = _valid_coverage(candidate) and value_ok
-        if not value_ok:
-            candidate = {'state': 'partial', 'reason': 'invalid_value'}
-        current_good = _valid_coverage(current)
-        receipt = str(candidate.get('packet_id', '')) + ':' + str(candidate.get('period', '')) + ':' + str(candidate.get('aggregation', '')) + ':' + key
-        if good and (receipt in receipts or (current_good and datetime.fromisoformat(candidate['received_at']) < datetime.fromisoformat(current['received_at']))):
+        value = incoming[key]
+        if not _valid_value(key, value) or candidate.get('reason') == 'invalid_units_or_value':
             continue
-        if good:
-            out[key] = deepcopy(incoming[key])
-            quality[key] = deepcopy(candidate)
-            receipts[receipt] = candidate['received_at']
-        elif not current_good:
+        good = _valid_coverage(candidate)
+        current_good = _valid_coverage(current) and key in out
+        current_complete = current_good and current['state'] == 'complete_day'
+        candidate_complete = good and candidate['state'] == 'complete_day'
+        if current_complete and not candidate_complete:
+            continue
+        if current_good and not good:
+            continue
+
+        stamp, previous_stamp = _received(candidate), _received(current)
+        if not candidate_complete or current_complete:
+            if previous_stamp is not None and (stamp is None or stamp < previous_stamp):
+                continue
+
+        receipt = None
+        if stamp is not None and re.fullmatch('[a-f0-9]{64}', str(candidate.get('packet_id', ''))):
+            receipt = ':'.join(str(candidate.get(name, '')) for name in ('packet_id', 'period', 'aggregation'))
+            receipt = f'{receipt}:{key}'
+            if receipt in receipts:
+                continue
+        if not good and key == 'sleep' and isinstance(out.get(key), dict):
+            # Keep a coherent prior observation if the fragment lacks stages.
+            # Combining totals and stages from different windows would misstate the night.
+            stage_keys = ('deep', 'rem', 'core', 'awake')
+            old_has_more = any(out[key].get(k) is not None and value.get(k) is None for k in stage_keys)
+            if old_has_more:
+                continue
+        if not good:
+            candidate = {**candidate, 'state': 'partial', 'source': 'AppleHealth'}
+            unverified = pending.setdefault(key, {})
             if key in out:
-                pending.setdefault(key, {})['previous'] = deepcopy(out[key])
-            pending.setdefault(key, {})['latest'] = deepcopy(incoming[key])
-            out.pop(key, None)
-            quality[key] = deepcopy(candidate)
+                unverified['previous'] = deepcopy(out[key])
+            unverified['latest'] = deepcopy(value)
+        if receipt is not None:
+            receipts[receipt] = candidate['received_at']
+        out[key] = deepcopy(value)
+        quality[key] = deepcopy(candidate)
     out['_hae_quality'] = quality
     out['_hae_unverified'] = pending
     out['_hae_receipts'] = receipts
@@ -190,5 +249,5 @@ def report_quality_notice(sleep_day: dict, activity_day: dict) -> str:
         return ''
     return ('ℹ️ ' + ', '.join(labels).capitalize() +
             ': получен неполный экспорт Health Auto Export. Итог пока не подтверждён; '
-            'по этим данным нельзя оценивать недосып или низкую активность. '
-            'Нужна полная выгрузка за календарные дни.')
+            'доступные значения предварительные. '
+            'По ним нельзя оценивать недосып или низкую активность.')

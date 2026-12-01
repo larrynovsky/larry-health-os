@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/morning_brief.md sha256:aed75d138e11 -->
+<!-- translation-of: docs/explanation/morning_brief.md sha256:8d07db3048d3 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](morning_brief.md)
@@ -68,7 +68,7 @@ Only the daily report is extended: old reports are not rewritten or resent. Exis
 
 The previous change appended estimates after the model answer. This candidate passes them before the answer: metrics_db.get_day returns bounded sleep_source_estimates only for coherent selected AutoSleepDirect sleep; SleepAgent includes them in the main and MDT briefs; gp_context.build_gp_context includes dated estimates in period-report context. The model gateway, roles and call count are unchanged; context grows. New health measurements leave the machine through the existing external provider during analysis, so local storage is not local processing.
 
-AutoSleep deep sleep remains an app estimate. Quality is a duration, not a readiness score. These values are not written to Watch-stage columns, do not inherit their thresholds, and are not compared with their historical means. The direct channel does not supply REM. Existing stage trends remain a separate data family. Missing or incoherent estimates do not become zeros. Source observations are not clinical validation.
+AutoSleep deep sleep remains an app estimate. Quality is a duration, not a readiness score. These values are not written to Watch-stage columns, do not inherit their thresholds, and are not compared with their historical means. A reported REM duration is labelled Apple Sleep Stages through AutoSleep. Existing stage trends remain a separate data family. Missing or incoherent estimates do not become zeros. Source observations are not clinical validation.
 
 The candidate is tested with synthetic records: tests capture actual inputs to fake daily and MDT models; another test exercises the public period-context builder. This does not establish clinical quality or AutoSleep superiority over Apple Watch. The code is a review candidate requiring maintainer approval under CONTRIBUTING.md; it has not changed the live installation. Oracle: tests/integration/test_autosleep_report_data.py.
 
@@ -76,7 +76,7 @@ The candidate is tested with synthetic records: tests capture actual inputs to f
 
 This patch is only for installations using direct AutoSleep. Without accepted AutoSleepDirect the legacy Oura card remains; a newer explicitly selected Oura source also retains legacy behavior. Oura-only or Apple-Watch-only installations do not need this extension. The Sleep and recovery card is on the home page `/`; its stable oura id is retained for compatibility.
 
-This is more than setup status. The existing daily model call receives coherent AutoSleep observations, descriptive means for the previous 7/30 days from AutoSleep only, per-field counts, and previous-day HRV/resting pulse with explicit dates and units. Unconfirmed units are not relabelled. REM is not attributed to the app and means are not clinical norms.
+This is more than setup status. The existing daily model call receives coherent AutoSleep observations, descriptive means for the previous 7/30 days from AutoSleep only, per-field counts, and previous-day HRV/resting pulse with explicit dates and units. Unconfirmed units are not relabelled. Reported REM retains its Apple Sleep Stages through AutoSleep label. The model compares HRV only with earlier personal history from the same source. It describes observations without attributing awakenings, prognostic claims or medication and supplement advice. Alerts are limited to already configured thresholds.
 
 A bounded sleep-analysis paragraph is extracted from that same GP response after existing sanitizers. No model calls are added to report generation or page viewing. agent_reports_db stores a separate type in existing agent_reports with has_findings=0, schema version, source, evidence/context fingerprints and generation time. BEGIN IMMEDIATE serializes deduplication and insertion; the immutable record is its audit. Regeneration with changed clinical context creates a revision. This confirms generation, not delivery.
 

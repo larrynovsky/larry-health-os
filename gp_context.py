@@ -692,6 +692,11 @@ def _build_lifestyle_days_rows(end_date: date, period_days: int) -> list[str]:
             f"шаги {row.get('steps','—')} | "
             f"стресс {fmt_or(s_min)}м rec {fmt_or(r_min)}м ({ratio})"
         )
+        pending = row.get("_hae_pending_fields", ())
+        if "sleep" in pending or "steps" in pending:
+            labels = ", ".join(label for key, label in (("sleep", "сон"), ("steps", "шаги"))
+                               if key in pending)
+            days_rows.append(f"    {d}: {labels} по Apple Health предварительные, окно выгрузки неполное.")
         if s.get("_source") == "AutoSleepDirect":
             from autosleep_payload import format_report_estimates
             estimates = format_report_estimates(row.get("sleep_source_estimates"), day=str(d))

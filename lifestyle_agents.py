@@ -219,6 +219,10 @@ class SleepAgent(LifestyleAgent):
             f"30d avg (n={stats30.get('n_days',0)}): {stats30.get('avg_sleep','—')}h  deep {avg30_deep_m}m",
         ]
 
+        if "sleep" in day.get("_hae_pending_fields", ()):
+            return (f"SLEEP {target}\nApple Health, предварительно: {total:.2f} ч. "
+                    "Неполное окно выгрузки. Без оценки длительности и стадий всей ночи.")
+
         if sl.get("_source") == "AutoSleepDirect":
             deep_m = rem_m = awake_m = score = None
             from autosleep_payload import format_report_estimates
@@ -233,7 +237,6 @@ class SleepAgent(LifestyleAgent):
                 "Показатель «качественный сон» AutoSleep — длительность, не балл готовности. "
                 "Его глубокий сон — собственная оценка приложения, не стадия N3 Apple Watch. "
                 "Эти оценки нельзя сравнивать с порогами или историческими средними стадий другого источника. "
-                "Данные REM этим прямым каналом не переданы.",
             ]
 
         flags = []
@@ -265,7 +268,8 @@ class MovementAgent(LifestyleAgent):
     genome_domain = "movement"
 
     def has_data(self, day: dict) -> bool:
-        return bool(day.get("steps"))
+        steps = day.get("steps")
+        return bool(steps) or (steps == 0 and "steps" in day.get("_hae_pending_fields", ()))
 
     def generate_brief(self, day: dict, stats7: dict, stats30: dict, target: date) -> str:
         steps     = day.get("steps")       or 0
@@ -280,6 +284,20 @@ class MovementAgent(LifestyleAgent):
             f"MOVEMENT {target}",
             f"Steps: {steps:,}  |  Distance: {dist:.1f}km  |  Active kcal: {active:.0f}",
         ]
+        provisional = day.get("_hae_pending_fields", ())
+        activity_fields = ("steps", "distance_km", "active_kcal")
+        if any(field in provisional for field in activity_fields):
+            values = [
+                f"{label}: {day[key]:g} {unit}".strip()
+                for key, label, unit in (
+                    ("steps", "шаги", ""), ("distance_km", "дистанция", "км"),
+                    ("active_kcal", "активная энергия", "ккал"),
+                )
+                if day.get(key) is not None
+            ]
+            return (f"MOVEMENT {target}\nApple Health, предварительно: " + ", ".join(values)
+                    + ". Неполное окно выгрузки. Без оценки активности за весь день.")
+
         if act_score:
             lines.append(f"Activity score: {act_score}/100")
         lines.append(f"7d avg (n={stats7.get('n_days',0)}): {int(avg7_steps):,} steps  |  30d avg (n={stats30.get('n_days',0)}): {int(avg30_steps):,} steps")

@@ -267,7 +267,7 @@ def test_calendar_data_token_is_seen_without_reading_it(env):
 def _direct_sleep():
  import metrics_db
  from tests.unit.test_autosleep_payload import payload,NOW
- metrics_db.upsert_autosleep_session(payload(),received_at=NOW,expected_timezone='Europe/Moscow')
+ metrics_db.upsert_autosleep_session(payload(),received_at=NOW,fallback_timezone='Europe/Moscow')
 
 
 def _auto_board(env,today=date(2026,2,12),lang='ru'):

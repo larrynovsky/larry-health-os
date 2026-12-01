@@ -124,8 +124,8 @@
       "upsert_metrics_from_json",
       "get_day"
     ],
-    "read": "get_day excludes unverified HAE cumulative and sleep quantities, including apple_health witness fields, and returns _hae_pending_fields. Day-to-date activity expires as a completed-day observation after midnight. Unverified payloads/receipts are never exposed by this reader.",
-    "write": "Canonical accepted HAE snapshots and coverage metadata commit in the existing transaction; unsupported Apple-derived flat fields become NULL. Other-source primary metrics remain intact. Oura writes retire superseded HAE quality flags for their fields. No schema migration.",
+    "read": "get_day retains provisional observations and returns _hae_pending_fields. get_stats excludes provisional sleep and steps from corresponding aggregates. Old hidden observations can be recovered from retained evidence.",
+    "write": "Complete snapshots replace provisional values. Newer valid provisional values remain in daily reads and flat columns. Partial packets cannot erase prior independent or complete observations.",
     "dependencies": "hae_snapshot_policy is pure and has no reverse dependency; import_apple_health uses the existing facade.",
     "oracle": "tests/integration/test_hae_snapshots.py"
   },
@@ -134,8 +134,8 @@
     "owner": "metrics_db.upsert_autosleep_session",
     "reads_writes": "Existing daily_metrics row only, no schema changes. Validated snapshot, prior snapshot audit and all owned sleep columns commit in one transaction. Raw normalized archive remains transport provenance.",
     "source_policy": "AutoSleep replaces Apple-derived sleep; independent Oura/unknown flat primary conflicts. AutoSleep duration and start/end are canonical. AutoSleep deep/quality stay namespaced raw estimates and are not Apple stages. Canonical deep/rem/core/awake/inBed/score/efficiency are cleared to avoid source mixing.",
-    "read_model": "get_day exposes totals/times and, as of 2026-11-22, a bounded sleep_source_estimates snapshot only for coherent selected AutoSleepDirect sleep. Raw autosleep/history remain excluded. No change to stage/statistical columns. Optional invalid estimate snapshot is omitted with an explicit unavailable flag and type-only log.",
-    "retry": "Identical content fingerprint does not write again. Older/equal-time differing revision is conflict; later corrected snapshots may be lower. Date is session end, not upload date.",
+    "read_model": "get_day exposes totals/times and, as of 2026-11-22, a bounded sleep_source_estimates snapshot only for coherent selected AutoSleepDirect sleep. Raw autosleep/history remain excluded. No change to stage/statistical columns. Optional invalid estimate snapshot is omitted with an explicit unavailable flag and type-only log. A supplied REM duration is retained as a separate source-labelled estimate and omitted from shared stage columns.",
+    "retry": "Identical content fingerprint does not write again. Older/equal-time differing revision is conflict; later corrected snapshots may be lower. Date is session end, not upload date. The sleep zone comes from the packet, or the normal tenant resolver if absent. A no-sleep acknowledgement does not create a row or archive.",
     "failure": "Validation and conflict -> no domain changes. Storage error rolls back canonical mutation and audit; no success acknowledged.",
     "oracle": "tests/integration/test_autosleep_direct.py"
   },
@@ -153,7 +153,7 @@
       "get_autosleep_source_status",
       "get_autosleep_analysis_basis"
     ],
-    "contract": "Read-only tenant-bound source status and basis. AutoSleep presentation requires accepted selected direct-source records; a newer explicit Oura primary retains Oura. Apple fallback does not erase existing direct integration. Future source days excluded; data age uses existing SOURCE_STALE_DAYS. Analysis basis uses one bounded SQL result (previous 30 days plus current), selected AutoSleep estimates, dated prior-day HRV/RHR with explicit canonical units. Own-source descriptive baselines exclude today and foreign providers; each field has n. No clinical thresholds, schema or clinical data writes.",
+    "contract": "Read-only tenant-bound source status and basis. AutoSleep presentation requires accepted selected direct-source records; a newer explicit Oura primary retains Oura. Apple fallback does not erase existing direct integration. Future source days excluded; data age uses existing SOURCE_STALE_DAYS. Analysis basis uses one bounded SQL result (previous 30 days plus current), selected AutoSleep estimates, dated prior-day HRV/RHR with explicit canonical units. Own-source descriptive baselines exclude today and foreign providers; each field has n. No clinical thresholds, schema or clinical data writes. The descriptive HRV comparison includes only earlier same-source observations from the same personal window.",
     "oracle": "tests/unit/test_getting_started.py and tests/integration/test_autosleep_report_data.py"
   },
   "autosleep_assessment_store": {

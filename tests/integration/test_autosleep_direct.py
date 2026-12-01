@@ -6,7 +6,7 @@ from tests.unit.test_autosleep_payload import payload,NOW
 
 pytestmark=pytest.mark.integration
 
-def save(p=None):return metrics_db.upsert_autosleep_session(p or payload(),received_at=NOW,expected_timezone='Europe/Moscow')
+def save(p=None):return metrics_db.upsert_autosleep_session(p or payload(),received_at=NOW,fallback_timezone='Europe/Moscow')
 def test_upsert_duplicate_and_no_fake_stages(db):
  health_db.upsert_metrics_from_json('2026-02-12',{'sleep':{'totalSleep':6,'deep':1,'rem':1,'source':'Apple Watch'}},source='AppleHealth')
  assert save()['canonical_updated']
@@ -98,3 +98,30 @@ def test_direct_primary_cannot_be_replaced_by_hae(db):
  health_db.upsert_metrics_from_json('2026-02-12',{'sleep':{'totalSleep':5,'deep':1,'source':'Apple Watch','_source':'AppleHealth'},'_hae_export':{'sleep':q}},source='AppleHealth')
  assert health_db.get_day('2026-02-12')['sleep']['totalSleep']==7.25
  assert db.fetchone('SELECT sleep_deep FROM daily_metrics WHERE date=?',('2026-02-12',))[0] is None
+
+
+def test_endpoint_falls_back_to_tenant_timezone_only_when_missing(endpoint, monkeypatch):
+    calls = []
+
+    def resolve():
+        calls.append(True)
+        return "Europe/Moscow"
+
+    monkeypatch.setattr("location_signal.tenant_timezone", resolve)
+    one = payload()
+    two = payload()
+    del two["timezone"]
+    assert asyncio.run(endpoint.autosleep_ingest(request(one), authorization="synthetic"))["canonical_updated"]
+    assert calls == []
+    assert asyncio.run(endpoint.autosleep_ingest(request(two), authorization="synthetic"))["duplicate"]
+    assert calls == [True]
+
+
+def test_flight_without_sleep_creates_no_archive_or_night(endpoint, tmp_path, db):
+    sample = payload()
+    sample["time_asleep"] = {"Сон": "0"}
+    sample.pop("sleep_rings")
+    result = asyncio.run(endpoint.autosleep_ingest(request(sample), authorization="synthetic"))
+    assert result == {"ok": True, "status": "no_sleep", "canonical_updated": False}
+    assert db.fetchone("SELECT COUNT(*) FROM daily_metrics")[0] == 0
+    assert not (tmp_path / "autosleep_direct").exists()

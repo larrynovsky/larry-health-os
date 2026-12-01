@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/autosleep_analysis.md sha256:79e846bfeba4 -->
+<!-- translation-of: docs/how-to/autosleep_analysis.md sha256:1d67efd2063b -->
 # AutoSleep in analysis and on the home page
 
 [Русский](autosleep_analysis.md) · **English**
@@ -15,11 +15,11 @@ The Sleep and recovery card is on HOME `/`. With accepted direct AutoSleep it sh
 
 ## Setup and verification
 
-1. Select **Sleep Analysis** mode in AutoSleep to use the app’s estimates. The iPhone Larry AutoSleep Direct shortcut must send Time Asleep and Sleep Rings. This is separate from Health Auto Export carrying Apple Watch data.
-2. In Shortcuts, take the **Dictionary** outputs of **Time Asleep** and **Sleep Rings**. Send them as nested `time_asleep` and `sleep_rings` objects in a POST to your receiver’s `/hae/autosleep` endpoint. Include `schema` set to `larry.autosleep.v1`, `timezone` as the IANA zone configured in Larry, and `captured_at` as the current ISO 8601 timestamp with a UTC offset. Use the existing ingest key in `X-API-Key` and keep it in local settings.
-3. Check successful acceptance for the required date. If rejected, the card cannot reconstruct app estimates from another device's stages.
-4. After review and installation, wait for the scheduled daily report. Opening the home page will not make an extra paid request.
+1. Select **Sleep Analysis** for AutoSleep’s estimates or **Sleep Stages** for Apple Watch stages, including REM. The mode changes the measurements available in **Sleep Rings**. [AutoSleep modes](https://autosleepapp.tantsissa.com/clock/sleep-stages).
+2. In Shortcuts, take the **Dictionary** outputs of **Time Asleep** and **Sleep Rings**. Send them as nested `time_asleep` and `sleep_rings` objects in a POST to your receiver’s `/hae/autosleep` endpoint. Include `schema` set to `larry.autosleep.v1`, `timezone` as the IANA zone where the person slept, and `captured_at` as the current ISO 8601 timestamp with a UTC offset. If the zone changes after waking, preserve the sleep zone and the start and end offsets. Larry uses its standard timezone resolver when the sleep zone is unavailable. Use the existing ingest key in `X-API-Key` and keep it in local settings.
+3. For REM, take the recorded duration from **Sleep Rings** in Sleep Stages mode. Send decimal hours in `sleep_rings.rem_hours` or retain the `REM` field if it already contains hours. Goal percentages are a separate measurement. Check the result on your iPhone because dictionary keys can depend on language and app version. [Dictionaries in Shortcuts](https://autosleepapp.tantsissa.com/today/shortcuts).
+4. Verify that the accepted snapshot uses the local wake-up date. Empty and zero-duration sessions return `no_sleep` without creating a night. After installation, check the scheduled report and home card. Viewing the home page makes no model requests.
 
 ## Limits
 
-AutoSleep quality is a duration; deep sleep is an app estimate, not Apple Watch N3. The direct channel does not supply REM. Previous-day HRV is not necessarily this night's HRV. Short histories provide descriptive comparisons, not proven patterns. This patch does not create a clinically validated composite sleep score.
+AutoSleep quality is a duration; deep sleep is an app estimate, not Apple Watch N3. A reported REM duration is labelled Apple Sleep Stages through AutoSleep. Previous-day HRV is not necessarily this night's HRV. Short histories provide descriptive comparisons, not proven patterns. This patch does not create a clinically validated composite sleep score.

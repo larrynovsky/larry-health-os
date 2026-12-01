@@ -21,9 +21,9 @@ def test_overlap_not_summed_and_retry_does_not_rollback():
  assert merge_day(merged,first,DAY)['steps']==3000
  assert merge_day(merged,second,DAY)['steps']==3000
 
-def test_unverified_previous_value_hidden_and_retained():
+def test_provisional_observation_stays_visible_and_retains_prior():
  merged=merge_day({'steps':3456},incoming(111,dict(state='partial')),DAY)
- assert 'steps' not in merged
+ assert merged['steps']==111
  assert merged['_hae_unverified']['steps']==dict(previous=3456,latest=111)
  assert not trusted_for_day(merged['_hae_quality'],'steps',DAY,date(2026,2,12))
 
@@ -47,7 +47,10 @@ def test_calendar_day_and_prefix_and_sleep_query_start():
 
 def test_no_laundering_through_json_replay():
  bad=merge_day({},incoming(111,dict(state='partial')),DAY)
- assert 'steps' not in merge_day({},bad,DAY)
+ restored=merge_day({},bad,DAY)
+ assert restored['steps']==111
+ assert not trusted_for_day(restored['_hae_quality'],'steps',DAY,date(2026,2,12))
+
 
 def test_primary_oura_preserved():
  old={'sleep':{'totalSleep':8,'source':'Oura'},'steps':4000}

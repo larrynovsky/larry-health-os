@@ -82,12 +82,12 @@ def get_day(day_str: str) -> dict:
         raw["sleep"]["source"] = (
             "AppleHealth" if apple.get("sleep_total") == _row["sleep_total"] else "flat"
         )
-    from hae_snapshot_policy import PROTECTED, trusted_for_day
-    pending = [key for key in PROTECTED if not trusted_for_day(raw.get("_hae_quality"), key, day_str, get_today())]
-    for key in pending:
-        raw.pop(key, None)
-    if "sleep" in pending and isinstance(raw.get("apple_health"), dict):
-        raw["apple_health"] = {k: v for k, v in raw["apple_health"].items() if not k.startswith("sleep")}
+    from hae_snapshot_policy import PROTECTED, restore_provisional, trusted_for_day
+    raw.update(restore_provisional(raw))
+    pending = sorted(
+        key for key in PROTECTED
+        if not trusted_for_day(raw.get("_hae_quality"), key, day_str, get_today())
+    )
     if (raw.get("sleep") or {}).get("_source") == "AutoSleepDirect" and isinstance(raw.get("apple_health"), dict):
         raw["apple_health"] = {k:v for k,v in raw["apple_health"].items() if not k.startswith("sleep")}
     # Bounded selected-source evidence is available before reasoning, not only
@@ -133,6 +133,13 @@ def get_stats(days: int = 30, end: date = None) -> dict:
     start = end - timedelta(days=days)
     with _hdb.get_conn() as conn:
         row = conn.execute("""
+            WITH observations AS (
+                SELECT *,
+                    json_extract(CASE WHEN json_valid(raw) THEN raw END, '$._hae_quality.sleep.state') AS sleep_coverage,
+                    json_extract(CASE WHEN json_valid(raw) THEN raw END, '$._hae_quality.steps.state') AS steps_coverage
+                FROM daily_metrics
+                WHERE date BETWEEN ? AND ?
+            )
             SELECT
                 ROUND(AVG(sleep_total),2) as avg_sleep,
                 ROUND(AVG(sleep_deep),2)  as avg_deep,
@@ -143,15 +150,15 @@ def get_stats(days: int = 30, end: date = None) -> dict:
                 ROUND(MAX(hrv),1)         as max_hrv,
                 ROUND(AVG(resting_hr),1)  as avg_rhr,
                 ROUND(AVG(readiness),1)   as avg_readiness,
-                ROUND(AVG(steps))         as avg_steps,
+                ROUND(AVG(CASE WHEN steps_coverage IS NULL OR steps_coverage = 'complete_day' THEN steps END))         as avg_steps,
                 ROUND(AVG(spo2_avg),1)    as avg_spo2,
                 ROUND(AVG(weight),1)      as avg_weight,
                 ROUND(AVG(bp_systolic),1) as avg_bp_systolic,
                 ROUND(AVG(bp_diastolic),1) as avg_bp_diastolic,
                 COUNT(*)                  as n_days
-            FROM daily_metrics
-            WHERE date BETWEEN ? AND ?
-              AND sleep_total IS NOT NULL
+            FROM observations
+            WHERE sleep_total IS NOT NULL
+              AND (sleep_coverage IS NULL OR sleep_coverage = 'complete_day')
         """, (str(start), str(end))).fetchone()
     # Пустое среднее — ключа НЕТ, а не None: читатели пишут `.get('avg_hrv', '—')`, а default
     # dict.get не ловит None-значение — в промпты агентов уезжало «None / None» (замер 24.09:
@@ -350,23 +357,19 @@ def _hae_snapshot_updates(raw, row, data, incoming, apple_bio):
                 apple_bio["sleep"] = deepcopy(block)
                 apple_bio["sleep_source"] = block.get("source", "AppleHealth")
                 apple_bio.update({col: block.get(k) for k, col in _SLEEP_COLUMNS.items() if block.get(k) is not None})
-            # Retire only unsupported derived columns; raw packet and previous view remain archived.
-            updates.update({col: block.get(k) for k, col in _SLEEP_COLUMNS.items()})
-            if not block:
-                raw.pop("sleep", None)
-                if isinstance(raw.get("apple_health"), dict):
-                    raw["apple_health"] = {k: v for k, v in raw["apple_health"].items() if not k.startswith("sleep")}
+            if block:
+                complete = decision.get("_hae_quality", {}).get(key, {}).get("state") == "complete_day"
+                updates.update({
+                    col: block.get(field) for field, col in _SLEEP_COLUMNS.items()
+                    if complete or block.get(field) is not None
+                })
         else:
             if has_other_primary(view, key):
                 continue
             if key in decision:
                 incoming[key] = decision[key]
-            else:
-                raw.pop(key, None)
-            col = ACTIVITY[key]
-            if col:
-                meta = (decision.get("_hae_quality") or {}).get(key) or {}
-                updates[col] = decision.get(key) if meta.get("state") == "complete_day" else None
+                if col := ACTIVITY[key]:
+                    updates[col] = decision[key]
     for key in ("_hae_quality", "_hae_unverified", "_hae_receipts"):
         if key in decision:
             raw[key] = decision[key]
@@ -582,7 +585,7 @@ def upsert_metrics_from_json(day_str: str, data: dict, source: str = "Oura"):
 
 
 
-def upsert_autosleep_session(payload, *, received_at, expected_timezone):
+def upsert_autosleep_session(payload, *, received_at, fallback_timezone):
     """Own the direct-source mutation and its audit in one SQLite transaction.
 
     AutoSleep replaces Apple-derived sleep only. Oura is an independent primary.
@@ -591,7 +594,9 @@ def upsert_autosleep_session(payload, *, received_at, expected_timezone):
     from autosleep_payload import parse_snapshot
     from hae_snapshot_policy import is_apple_sleep
     from datetime import datetime
-    session = parse_snapshot(payload, received_at=received_at, expected_timezone=expected_timezone)
+    session = parse_snapshot(payload, received_at=received_at, fallback_timezone=fallback_timezone)
+    if session is None:
+        return dict(ok=True, status="no_sleep", canonical_updated=False)
     with _hdb.get_conn() as conn:
         conn.execute("INSERT OR IGNORE INTO daily_metrics(date) VALUES (?)", (session.day,))
         row = conn.execute("SELECT * FROM daily_metrics WHERE date=?", (session.day,)).fetchone()
@@ -660,9 +665,10 @@ def _autosleep_snapshot_from_raw(raw, day_str):
     estimates = snapshot.get('estimates') or {}
     if not isinstance(estimates,dict):
         raise ValueError('invalid_autosleep_estimates')
+    from autosleep_payload import ESTIMATE_FIELDS
     return dict(day=day_str,source='AutoSleepDirect',snapshot_id=snapshot['snapshot_id'],
                 hours=snapshot['hours'],estimates={k:estimates[k] for k in
-                ('autosleep_deep_hours','autosleep_quality_hours') if k in estimates})
+                ESTIMATE_FIELDS if k in estimates})
 
 
 from dataclasses import dataclass as _dataclass
@@ -765,31 +771,34 @@ def get_autosleep_analysis_basis(day: str, *, conn=None) -> dict | None:
                 history.append(h)
         except (ValueError,TypeError) as exc:
             log.error('autosleep history unavailable type=%s',type(exc).__name__)
-    import math
+    from autosleep_payload import ESTIMATE_FIELDS
     baseline={}
     for window in (7,30):
         selected=[h for h in history if target-timedelta(days=window)<=date.fromisoformat(h['day'])<target]
         values={}
-        for key in ('hours','autosleep_deep_hours','autosleep_quality_hours'):
+        for key in ('hours', *ESTIMATE_FIELDS):
             nums=[h.get('hours') if key=='hours' else h['estimates'].get(key) for h in selected]
             nums=[v for v in nums if isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) and v>=0]
             values[key]={'n':len(nums),'mean_hours':round(sum(nums)/len(nums),4) if nums else None}
         baseline[str(window)+'d']=values
-    hrv_day=str(target-timedelta(days=1));prior=by_day.get(hrv_day)
-    hrv=None;rhr=None
-    if prior is not None:
-        hraw=json.loads(prior[1] or '{}')
-        hrv=hraw.get('hrv')
-        if hrv is None and prior[5] is not None:
-            hrv={'avg':prior[5],'unit':'ms','source':'flat'}
-        rhr=hraw.get('resting_heart_rate')
-        if rhr is None and prior[6] is not None:
-            rhr={'value':prior[6],'unit':'count/min','source':'flat'}
+    hrv_day = str(target - timedelta(days=1))
+    prior = by_day.get(hrv_day)
+
+    def hrv_observation(row):
+        raw_day = json.loads(row[1] or '{}')
+        hrv = raw_day.get('hrv')
+        if hrv is None:
+            hrv = (raw_day.get('apple_health') or {}).get('hrv')
+            if hrv is not None:
+                hrv = {'avg': hrv, 'unit': 'ms', 'source': 'AppleHealth'}
+            elif row[5] is not None:
+                hrv = {'avg': row[5], 'unit': 'ms', 'source': 'flat'}
+        return bounded(hrv, 'avg')
+
     # Explicit allowlists: never expose arbitrary raw annotations to the model.
-    def bounded(value,keys):
+    def bounded(value, numeric):
         if not isinstance(value,dict):
             return None
-        numeric = 'avg' if 'avg' in keys else 'value'
         number=value.get(numeric)
         if not isinstance(number,(int,float)) or isinstance(number,bool) or not math.isfinite(number) or number<=0:
             return None
@@ -799,10 +808,35 @@ def get_autosleep_analysis_basis(day: str, *, conn=None) -> dict | None:
         allowed_sources={'Oura','AppleHealth','Apple Watch','flat'}
         return {numeric:number,'unit':expected_unit,
                 'source':value.get('source') if value.get('source') in allowed_sources else 'other'}
-    return dict(day=day,source='AutoSleepDirect',snapshot_id=snapshot['snapshot_id'],
-                sleep_hours=snapshot['hours'],estimates=snapshot['estimates'],
-                descriptive_baseline=baseline,hrv_day=hrv_day,
-                hrv=bounded(hrv,('avg','unit','source')),resting_hr=bounded(rhr,('value','unit','source')))
+    hrv = hrv_observation(prior) if prior is not None else None
+    resting_hr = None
+    if prior is not None:
+        prior_raw = json.loads(prior[1] or '{}')
+        resting_hr = prior_raw.get('resting_heart_rate')
+        if resting_hr is None and prior[6] is not None:
+            resting_hr = {'value': prior[6], 'unit': 'count/min', 'source': 'flat'}
+
+    previous_hrv = []
+    if hrv is not None and hrv['source'] not in {'flat', 'other'}:
+        for row in rows:
+            if row[0] >= hrv_day:
+                break
+            try:
+                observation = hrv_observation(row)
+            except (ValueError, TypeError) as exc:
+                log.error('autosleep HRV history unavailable type=%s', type(exc).__name__)
+                continue
+            if observation and observation['source'] == hrv['source']:
+                previous_hrv.append(observation['avg'])
+
+    hrv_history = {'n': len(previous_hrv)}
+    if previous_hrv:
+        hrv_history.update(min_ms=min(previous_hrv), max_ms=max(previous_hrv))
+    return dict(day=day, source='AutoSleepDirect', snapshot_id=snapshot['snapshot_id'],
+                sleep_hours=snapshot['hours'], estimates=snapshot['estimates'],
+                descriptive_baseline=baseline, hrv_day=hrv_day, hrv=hrv,
+                personal_hrv_history=hrv_history, resting_hr=bounded(resting_hr, 'value'))
+
 
 def build_context(target: date) -> dict:
     """

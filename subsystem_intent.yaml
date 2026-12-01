@@ -423,17 +423,17 @@
     - health_db.py::_resolve_health_dir
   invariants:
     - id: autosleep_direct_source
-      claim: "Прямые снимки AutoSleep через Shortcuts валидируются по дате сессии, зоне и длительности; повтор не суммируется. Показатели качества/глубокого сна AutoSleep не выдаются за стадии Apple Watch. Запись и аудит атомарны. Добавлено 2026-11-15, проверка tests/integration/test_autosleep_direct.py."
+      claim: "Прямые снимки AutoSleep через Shortcuts валидируются по зоне сна и длительности. День определяется местной датой пробуждения, пустая сессия не создаёт ночь, повтор не суммируется. Показатели качества/глубокого сна AutoSleep не выдаются за стадии Apple Watch. Запись и аудит атомарны. Добавлено 2026-11-15, проверка tests/integration/test_autosleep_direct.py."
       status: holds
       check:
         file: tests/integration/test_autosleep_direct.py
         present: ["def test_upsert_duplicate_and_no_fake_stages", "def test_transaction_rolls_back_snapshot_and_audit"]
     - id: hae_snapshot_completeness
-      claim: "HAE-пакет за неполное окно не является итогом суток/ночи: единая политика hae_snapshot_policy допускает только подтверждённый календарный дневной снимок, не складывает пересекающиеся пакеты и не выдаёт неизвестное покрытие за низкую активность или недосып. Контракт и регрессии добавлены 2026-11-12; 2026-11-19 проверено, что прямой сон AutoSleep не блокирует обновление активности."
+      claim: "HAE-пакет за неполное окно не является итогом суток/ночи: hae_snapshot_policy сохраняет доступные предварительные значения, предпочитает подтверждённый календарный итог и не складывает перекрывающиеся пакеты. Отчёт не выводит недосып или низкую активность из предварительных данных. Контракт и регрессии добавлены 2026-11-12; 2026-11-19 проверено, что прямой сон AutoSleep не блокирует обновление активности."
       status: holds
       check:
         file: tests/integration/test_hae_snapshots.py
-        present: ["def test_partial_after_full_and_restart", "def test_partial_first_then_complete", "def test_closed_day_activity_after_direct_sleep_reaches_report_reader"]
+        present: ["def test_partial_after_full_and_restart", "def test_partial_first_then_complete", "def test_closed_day_activity_after_direct_sleep_reaches_report_reader", "def test_since_last_sync_default_keeps_multiple_provisional_packets"]
     - id: single_primary_write
       claim: "Запись в каноническую базу разрешена только на Studio; на прочих узлах коннект read-only. Override — только явный ALLOW_WRITE_NONPRIMARY."
       status: holds
@@ -1555,7 +1555,7 @@
     - brief_cards.py::from_trail
   invariants:
     - id: autosleep_reasoning
-      claim: "согласованные оценки AutoSleep передаются на вход ежедневной модели, MDT и контекста отчёта за период; они остаются оценками отдельного источника без порогов/средних стадий Watch."
+      claim: "согласованные оценки AutoSleep передаются на вход ежедневной модели, MDT и контекста отчёта за период; REM подписывается как Apple Sleep Stages через AutoSleep. ВСР сравнивается только с личной историей того же источника. Медицинские формулировки следуют ограничениям ревью от 01.12.2026."
       status: holds
       check:
         file: tests/integration/test_autosleep_report_data.py

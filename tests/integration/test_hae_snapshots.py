@@ -33,22 +33,22 @@ def test_partial_after_full_and_restart(daily_dir,tmp_path,db):
 
 def test_partial_first_then_complete(daily_dir,tmp_path,db):
  ia.save_daily_summaries(packet(tmp_path,111,5.9,'sinceLastSync'))
- assert 'steps' not in health_db.get_day('2026-02-11')
+ assert health_db.get_day('2026-02-11')['steps']==111
  pending=health_db.get_day(DAY)
- assert 'sleep' not in pending and 'sleep' in pending['_hae_pending_fields']
+ assert pending['sleep']['totalSleep']==5.9 and 'sleep' in pending['_hae_pending_fields']
  assert '_hae_unverified' not in pending
- assert db.fetchone('SELECT sleep_total FROM daily_metrics WHERE date=?',(DAY,))[0] is None
+ assert db.fetchone('SELECT sleep_total FROM daily_metrics WHERE date=?',(DAY,))[0]==5.9
  ia.save_daily_summaries(packet(tmp_path,stamp='2026-02-12T12:00:00+00:00'))
  assert health_db.get_day(DAY)['sleep']['totalSleep']==7.5
  assert health_db.get_day('2026-02-11')['steps']==3210
 
-def test_legacy_apple_invalidated_not_other_metrics(daily_dir,tmp_path,db):
+def test_existing_apple_sleep_and_other_metrics_stay_visible(daily_dir,tmp_path,db):
  health_db.upsert_metrics_from_json(DAY,{'sleep':{'totalSleep':5.9,'source':'Apple Watch'},'hrv':{'avg':40}},source='AppleHealth')
  ia.save_daily_summaries(packet(tmp_path,111,5.9,'sinceLastSync'))
  observed=health_db.get_day(DAY)
- assert 'sleep' not in observed
+ assert observed['sleep']['totalSleep']==5.9
  assert observed['hrv']['avg']==40
- assert db.fetchone('SELECT sleep_total FROM daily_metrics WHERE date=?',(DAY,))[0] is None
+ assert db.fetchone('SELECT sleep_total FROM daily_metrics WHERE date=?',(DAY,))[0]==5.9
 
 def test_oura_before_and_after(daily_dir,tmp_path,db):
  health_db.upsert_metrics_from_json(DAY,{'sleep':{'totalSleep':8,'source':'Oura'}},source='Oura')
@@ -139,7 +139,7 @@ def test_closed_day_activity_after_direct_sleep_reaches_report_reader(daily_dir,
    {'name':'walking_running_distance','units':'km','data':[{'date':DAY+' 00:00:00 +0300','qty':2.1}]}]}}))
   return ia.process_hae_json(path,export_context=dict(period='default',aggregation='day',received_at=stamp,reference_day=reference))
  ia.save_daily_summaries(activity('2026-02-12T09:00:00+00:00',DAY,10))
- metrics_db.upsert_autosleep_session(payload(),received_at=NOW,expected_timezone='Europe/Moscow')
+ metrics_db.upsert_autosleep_session(payload(),received_at=NOW,fallback_timezone='Europe/Moscow')
  before=db.fetchone('SELECT raw FROM daily_metrics WHERE date=?',(DAY,))[0]
  direct=json.loads(before)['autosleep']
  full=activity('2026-02-13T09:00:00+00:00','2026-02-13',total)
@@ -158,3 +158,78 @@ def test_closed_day_activity_after_direct_sleep_reaches_report_reader(daily_dir,
   agent=MovementAgent();assert agent.has_data(observed)
   brief=agent.generate_brief(observed,{}, {},date(2026,2,12))
   assert '3,210' in brief
+
+
+def test_since_last_sync_default_keeps_multiple_provisional_packets(daily_dir, tmp_path, db, monkeypatch):
+    import asyncio
+    from datetime import datetime, timedelta
+    import dashboard_routers.api_hae_ingest as api
+    import hae_checker
+    from lifestyle_agents import MovementAgent, SleepAgent
+
+    clock = datetime.fromisoformat("2026-02-12T10:00:00+00:00")
+    monkeypatch.setattr(api, "_check_token", lambda *args: None)
+    monkeypatch.setattr(api, "_REST_DIR", tmp_path / "rest")
+    monkeypatch.setattr(api, "get_today", lambda: date.fromisoformat(DAY))
+    monkeypatch.setattr(api, "get_utcnow", lambda: clock)
+    monkeypatch.setattr(hae_checker, "judge_payload", lambda _: [])
+    monkeypatch.setattr(ia, "_mark_apple_health_fresh", lambda: None)
+
+    class Request:
+        headers = {"automation-period": "Since Last Sync", "automation-aggregation": "Default"}
+
+        def __init__(self, step_count, distance):
+            observations = [
+                ("step_count", "count", step_count),
+                ("active_energy", "kcal", 60),
+                ("walking_running_distance", "km", distance),
+            ]
+            metrics = [
+                {"name": name, "units": unit, "data": [{"date": f"{DAY} 08:00:00 +0300", "qty": qty}]}
+                for name, unit, qty in observations
+            ]
+            metrics.append({
+                "name": "sleep_analysis", "units": "hr", "data": [
+                    {"date": f"{DAY} 00:00:00 +0300", "totalSleep": 6, "source": "Apple Watch"}
+                ],
+            })
+            self.data = json.dumps({"data": {"metrics": metrics}}).encode()
+
+        async def body(self):
+            return self.data
+
+    for steps, distance in ((150, 0.3), (400, 0.7), (280, 0.5), (150, 0.3)):
+        clock += timedelta(minutes=21)
+        result = asyncio.run(api.hae_ingest(Request(steps, distance), authorization=None, x_api_key=None))
+        assert set(result["pending_complete_snapshot"]) >= {"steps", "active_kcal", "distance_km", "sleep"}
+
+    observed = health_db.get_day(DAY)
+    assert observed["steps"] == 280
+    assert observed["active_kcal"] == 60
+    assert observed["distance_km"] == 0.5
+    assert observed["sleep"]["totalSleep"] == 6
+    assert set(observed["_hae_pending_fields"]) >= {"steps", "active_kcal", "distance_km", "sleep"}
+    values = db.fetchone("SELECT steps, active_kcal, distance_km, sleep_total FROM daily_metrics WHERE date=?", (DAY,))
+    assert tuple(values) == (280, 60, 0.5, 6)
+    assert "avg_sleep" not in health_db.get_stats(7, date.fromisoformat(DAY))
+
+    for agent in (MovementAgent(), SleepAgent()):
+        summary = agent.generate_brief(observed, {}, {}, date.fromisoformat(DAY))
+        assert "предварительно" in summary
+        assert "⚠" not in summary
+
+    archive = json.loads((daily_dir / f"{DAY}.json").read_text())
+    ia.save_daily_summaries({DAY: archive})
+    assert health_db.get_day(DAY) == observed
+
+
+def test_read_recovers_provisional_value_from_previous_patch(db):
+    raw = {
+        "_hae_quality": {"steps": {"state": "partial", "source": "AppleHealth"}},
+        "_hae_unverified": {"steps": {"previous": 627, "latest": 301}},
+    }
+    db.execute("INSERT INTO daily_metrics (date, raw) VALUES (?, ?)", (DAY, json.dumps(raw)))
+    observed = health_db.get_day(DAY)
+    assert observed["steps"] == 627
+    assert "steps" in observed["_hae_pending_fields"]
+    assert "_hae_unverified" not in observed

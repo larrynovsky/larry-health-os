@@ -199,7 +199,6 @@ async def autosleep_ingest(request: Request, authorization: str | None = Header(
     from datetime import timezone
     from autosleep_payload import parse_snapshot
     import metrics_db
-    import region_pack
     size = 0
     chunks = []
     async for chunk in request.stream():
@@ -208,12 +207,24 @@ async def autosleep_ingest(request: Request, authorization: str | None = Header(
             raise HTTPException(413, 'snapshot exceeds 64 KiB')
         chunks.append(chunk)
     received = get_utcnow().replace(tzinfo=timezone.utc)
-    tz = os.environ.get('HEALTH_TZ') or region_pack.value('timezone', 'UTC')
     try:
         payload = json.loads(b''.join(chunks))
-        session = parse_snapshot(payload, received_at=received, expected_timezone=tz)
-    except (ValueError, TypeError):
+        fallback_timezone = None
+        if isinstance(payload, dict) and payload.get('timezone') in (None, ''):
+            from location_signal import tenant_timezone
+            fallback_timezone = tenant_timezone()
+        session = parse_snapshot(payload, received_at=received, fallback_timezone=fallback_timezone)
+    except json.JSONDecodeError:
+        log.warning('autosleep snapshot rejected reason=invalid_json')
+        raise HTTPException(422, 'invalid AutoSleep JSON') from None
+    except (ValueError, TypeError) as exc:
+        reason = str(exc)
+        if not reason or any(c not in 'abcdefghijklmnopqrstuvwxyz_' for c in reason):
+            reason = 'invalid_snapshot'
+        log.warning('autosleep snapshot rejected reason=%s', reason)
         raise HTTPException(422, 'invalid AutoSleep snapshot; check dates, timezone and duration') from None
+    if session is None:
+        return dict(ok=True, status='no_sleep', canonical_updated=False)
     directory = _DATA / 'autosleep_direct'
     try:
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -229,7 +240,7 @@ async def autosleep_ingest(request: Request, authorization: str | None = Header(
             os.replace(temporary, destination)
         finally:
             temporary.unlink(missing_ok=True)
-        return metrics_db.upsert_autosleep_session(payload, received_at=received, expected_timezone=tz)
+        return metrics_db.upsert_autosleep_session(payload, received_at=received, fallback_timezone=fallback_timezone)
     except ValueError as exc:
         log.warning('autosleep snapshot not applied reason=%s', str(exc))
         raise HTTPException(409, 'snapshot conflicts with existing primary or revision') from None

@@ -7,7 +7,7 @@ from tests.unit.test_autosleep_payload import payload,NOW
 
 DAY=date(2026,2,12)
 def save():
- return metrics_db.upsert_autosleep_session(payload(),received_at=NOW,expected_timezone='Europe/Moscow')
+ return metrics_db.upsert_autosleep_session(payload(),received_at=NOW,fallback_timezone='Europe/Moscow')
 
 def test_footer_reaches_actual_report_without_model_call(db,monkeypatch):
  save()
@@ -46,7 +46,7 @@ def test_invalid_value_not_rendered(bad):
 def test_changed_snapshot_does_not_append_stale_values(db):
  save();initial=gp_agent._autosleep_snapshot_for_report(DAY)
  p=payload();p['captured_at']='2026-02-12T10:40:00+03:00';p['sleep_rings']['Глубокий']='1,0'
- metrics_db.upsert_autosleep_session(p,received_at=NOW,expected_timezone='Europe/Moscow')
+ metrics_db.upsert_autosleep_session(p,received_at=NOW,fallback_timezone='Europe/Moscow')
  report=gp_agent._append_autosleep_report_data('synthetic report',DAY,initial)
  assert 'обновились во время' in report and '2 ч 06 мин' not in report
 
@@ -135,7 +135,7 @@ def test_mdt_brief_contains_source_estimates_without_stage_thresholds(db,monkeyp
  assert 'глубокий сон — ≈2 ч 06 мин' in text and 'качественный сон — ≈6 ч 30 мин' in text
  assert 'не стадия N3' in text
  assert '540m' not in text and 'мало глубокого сна' not in text
- assert 'REM этим прямым каналом не переданы' in text
+ assert 'REM (Sleep Stages через AutoSleep)' not in text
 
 
 def test_period_context_includes_dated_autosleep_evidence(db):
@@ -150,7 +150,7 @@ def test_period_context_includes_dated_autosleep_evidence(db):
 
 def test_missing_estimates_are_not_zeros_in_analysis(db):
  p=payload();p.pop('sleep_rings')
- metrics_db.upsert_autosleep_session(p,received_at=NOW,expected_timezone='Europe/Moscow')
+ metrics_db.upsert_autosleep_session(p,received_at=NOW,fallback_timezone='Europe/Moscow')
  text=lifestyle_agents.SleepAgent().get_mdt_data_brief(DAY,DAY)
  assert 'не переданы' in text
  assert 'глубокий сон — 0' not in text and 'качественный сон — 0' not in text
@@ -212,7 +212,7 @@ def test_assessment_store_is_idempotent_and_changed_basis_is_stale(db):
  a=agent_reports_db.save_autosleep_analysis(str(DAY),fingerprint,'Synthetic assessment',**kw)
  assert agent_reports_db.save_autosleep_analysis(str(DAY),fingerprint,'Retry assessment',**kw)==a
  p=payload();p['captured_at']='2026-02-12T10:40:00+03:00';p['sleep_rings']['Глубокий']='1,0'
- metrics_db.upsert_autosleep_session(p,received_at=NOW,expected_timezone='Europe/Moscow')
+ metrics_db.upsert_autosleep_session(p,received_at=NOW,fallback_timezone='Europe/Moscow')
  with health_db.get_conn() as conn:record=agent_reports_db.get_autosleep_analysis(conn,day=str(DAY),fingerprint=evidence_id(metrics_db.get_autosleep_analysis_basis(str(DAY))))
  assert record['text']=='Synthetic assessment' and not record['fresh']
 
@@ -224,7 +224,7 @@ def test_history_baselines_exclude_today_and_foreign_source(db):
  previous=payload();previous['captured_at']='2026-02-11T10:30:00+03:00'
  previous['time_asleep']={'Сон':'6','Начать':'Ср, 11.02.26, 12:30 AM','До':'Ср, 11.02.26, 08:30 AM'}
  previous['sleep_rings']={'Сон':'6','Глубокий':'1','Качеств.':'5'}
- metrics_db.upsert_autosleep_session(previous,received_at=NOW-timedelta(days=1),expected_timezone='Europe/Moscow')
+ metrics_db.upsert_autosleep_session(previous,received_at=NOW-timedelta(days=1),fallback_timezone='Europe/Moscow')
  health_db.upsert_metrics_from_json('2026-02-10',{'sleep':{'source':'Oura','totalSleep':10,'deep':9}},source='Oura')
  basis=metrics_db.get_autosleep_analysis_basis(str(DAY))
  assert basis['descriptive_baseline']['7d']['hours']=={'n':1,'mean_hours':6}
@@ -254,3 +254,35 @@ def test_analysis_context_revision_creates_new_record_without_duplicate_retry(db
  b=agent_reports_db.save_autosleep_analysis(str(DAY),'a'*64,'Updated clinical context',context_id='c'*64,**kw)
  assert a!=b
  assert agent_reports_db.save_autosleep_analysis(str(DAY),'a'*64,'Retry',context_id='c'*64,**kw)==b
+
+
+def test_rem_reaches_report_and_basis_without_promoting_stage_column(db):
+    sample = payload()
+    sample["sleep_rings"]["rem_hours"] = "1,25"
+    metrics_db.upsert_autosleep_session(sample, received_at=NOW, fallback_timezone="Europe/Moscow")
+
+    row = health_db.get_day(str(DAY))
+    assert row["sleep_source_estimates"]["estimates"]["autosleep_rem_hours"] == 1.25
+    assert "REM (Sleep Stages через AutoSleep) — ≈1 ч 15 мин" in lifestyle_agents.SleepAgent().get_mdt_data_brief(DAY, DAY)
+    assert metrics_db.get_autosleep_analysis_basis(str(DAY))["estimates"]["autosleep_rem_hours"] == 1.25
+    assert db.fetchone("SELECT sleep_rem FROM daily_metrics WHERE date = ?", (str(DAY),))[0] is None
+
+
+def test_assessment_uses_only_earlier_comparable_personal_hrv(db):
+    save()
+
+    def add_hrv(day, value, source):
+        provider = "Oura" if source == "Oura" else "AppleHealth"
+        health_db.upsert_metrics_from_json(day, {
+            "hrv": {"avg": value, "unit": "ms", "source": source},
+        }, source=provider)
+
+    add_hrv("2026-02-09", 27, "AppleHealth")
+    add_hrv("2026-02-08", 31, "AppleHealth")
+    add_hrv("2026-02-10", 80, "Oura")
+    add_hrv("2026-02-11", 42, "AppleHealth")
+    add_hrv("2026-02-12", 70, "AppleHealth")
+
+    basis = metrics_db.get_autosleep_analysis_basis(str(DAY))
+    assert basis["hrv"]["avg"] == 42
+    assert basis["personal_hrv_history"] == {"n": 2, "min_ms": 27, "max_ms": 31}

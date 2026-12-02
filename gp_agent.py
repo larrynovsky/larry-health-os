@@ -1213,9 +1213,9 @@ def _append_autosleep_report_data(report, target, initial):
     snapshot, failed = initial
     current, current_failed = _autosleep_snapshot_for_report(target)
     if failed or current_failed:
-        extra = 'Дополнительные оценки AutoSleep сейчас недоступны из-за ошибки чтения данных.'
+        extra = i18n.t('gp.autosleep.read_failed')
     elif (snapshot or {}).get('snapshot_id') != (current or {}).get('snapshot_id'):
-        extra = 'Оценки AutoSleep обновились во время подготовки отчёта; в этот отчёт они не включены.'
+        extra = i18n.t('gp.autosleep.changed_during_report')
     else:
         extra = format_report_estimates(snapshot,day=str(target))
     return report + ('\n\n' + extra if extra else '')

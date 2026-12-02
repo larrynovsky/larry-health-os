@@ -268,7 +268,7 @@ def test_rem_reaches_report_and_basis_without_promoting_stage_column(db):
     assert db.fetchone("SELECT sleep_rem FROM daily_metrics WHERE date = ?", (str(DAY),))[0] is None
 
 
-def test_assessment_uses_only_earlier_comparable_personal_hrv(db):
+def test_assessment_uses_only_earlier_comparable_personal_hrv(db, monkeypatch):
     save()
 
     def add_hrv(day, value, source):
@@ -285,4 +285,11 @@ def test_assessment_uses_only_earlier_comparable_personal_hrv(db):
 
     basis = metrics_db.get_autosleep_analysis_basis(str(DAY))
     assert basis["hrv"]["avg"] == 42
-    assert basis["personal_hrv_history"] == {"n": 2, "min_ms": 27, "max_ms": 31}
+    assert basis["personal_hrv_history"] == {"n": 2, "min_n": 14, "sufficient": False}
+
+    import hae_snapshot_policy
+    settings = dict(hae_snapshot_policy.evidence_settings(), hrv_history_min_n=2)
+    monkeypatch.setattr(hae_snapshot_policy, "evidence_settings", lambda: settings)
+    basis = metrics_db.get_autosleep_analysis_basis(str(DAY))
+    assert basis["personal_hrv_history"] == {
+        "n": 2, "min_n": 2, "sufficient": True, "min_ms": 27, "max_ms": 31}

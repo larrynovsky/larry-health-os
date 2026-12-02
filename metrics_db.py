@@ -829,8 +829,11 @@ def get_autosleep_analysis_basis(day: str, *, conn=None) -> dict | None:
             if observation and observation['source'] == hrv['source']:
                 previous_hrv.append(observation['avg'])
 
-    hrv_history = {'n': len(previous_hrv)}
-    if previous_hrv:
+    from hae_snapshot_policy import evidence_settings
+    min_n = evidence_settings()['hrv_history_min_n']
+    hrv_history = {'n': len(previous_hrv), 'min_n': min_n,
+                   'sufficient': len(previous_hrv) >= min_n}
+    if hrv_history['sufficient']:
         hrv_history.update(min_ms=min(previous_hrv), max_ms=max(previous_hrv))
     return dict(day=day, source='AutoSleepDirect', snapshot_id=snapshot['snapshot_id'],
                 sleep_hours=snapshot['hours'], estimates=snapshot['estimates'],

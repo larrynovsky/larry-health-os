@@ -9,7 +9,9 @@
     "merge_day",
     "trusted_for_day",
     "report_quality_notice",
-    "restore_provisional"
+    "restore_provisional",
+    "evidence_settings",
+    "complete_sleep_session"
   ],
   "depends_on": [],
   "disposability": {
@@ -19,19 +21,20 @@
     "oracle": "tests/unit/test_hae_snapshot_policy.py",
     "items": {
       "D1": "Owns HAE snapshot completeness and replacement policy only.",
-      "D2": "Explicit data and evaluation dates, no ambient state.",
+      "D2": "Explicit data and evaluation dates; the only ambient input is the static owner settings file methodology/sleep_evidence.yaml (S2/S3, 02.12), cached and validated on load.",
       "D3": "Engineering coverage, no clinical thresholds or diagnoses.",
-      "D4": "No persistence, provider, scheduler or transport dependencies.",
+      "D4": "No persistence, provider, scheduler or transport dependencies; reads one static settings file.",
       "D5": "Unit tests cover partial, complete, corrected, duplicate, stale and other-source observations.",
       "D6": "Importer and metrics_db call the same policy; integration tests exercise both representations."
     }
   },
   "snapshot_contract": {
     "owner": "metrics_db owns SQLite writes; importer owns JSON archive and serializes importer calls with flock.",
-    "read": "Provisional observations remain visible in daily views with per-metric coverage. Only a declared calendar range and daily shape confirm a closed day. Day-to-date becomes provisional after midnight.",
+    "read": "Provisional observations remain visible in daily views with per-metric coverage. A declared calendar range and daily shape confirm a closed day. Apple sleep is also confirmed by the session itself (S2, owner decision 02.12): asleep + awake covers the in-bed window within the configured tolerance, the in-bed window is within the configured bounds and ended before receipt. Fragments of a night never replace a confirmed night. Day-to-date becomes provisional after midnight.",
     "write": "Replace with confirmed snapshots or newer provisional observations before confirmation. Never add overlapping packets or roll back by replay. Invalid values and partial packets do not erase previously available observations.",
     "privacy": "Only approved normalized metadata is stored. Internal receipts and provisional evidence archives are excluded from the public daily reader.",
     "failure": "SQLite failures propagate as HTTP 503 with type-only logs. JSON and SQLite commit separately. Retries cannot promote provisional values to confirmed totals.",
-    "source_isolation_2026_11_19": "AutoSleepDirect owns sleep only, never Apple activity. A complete prior-day Apple activity snapshot replaces day-to-date values even when direct sleep exists. Explicit activity owners and legacy independent providers remain protected. No changes to source sleep, thresholds or coverage validation. Regression: test_direct_sleep_source_does_not_claim_activity and test_closed_day_activity_after_direct_sleep_reaches_report_reader."
+    "source_isolation_2026_11_19": "AutoSleepDirect owns sleep only, never Apple activity. A complete prior-day Apple activity snapshot replaces day-to-date values even when direct sleep exists. Explicit activity owners and legacy independent providers remain protected. No changes to source sleep, thresholds or coverage validation. Regression: test_direct_sleep_source_does_not_claim_activity and test_closed_day_activity_after_direct_sleep_reaches_report_reader.",
+    "settings_2026_12_02": "Bounds live in methodology/sleep_evidence.yaml: complete_sleep_session (coverage_tolerance_hours 0.25, min_in_bed_hours 3, max_in_bed_hours 16) and hrv_history_min_n 14 used by metrics_db.get_autosleep_analysis_basis. Settings, not clinical norms; reviewed on a new export archive. Regression: test_complete_sleep_session_by_session_not_period, test_fragment_never_replaces_whole_night_in_either_order, test_assessment_uses_only_earlier_comparable_personal_hrv."
   }
 }

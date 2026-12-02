@@ -9,8 +9,12 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 import math
+from pathlib import Path
 import re
+
+_SETTINGS = Path(__file__).resolve().parent / 'methodology' / 'sleep_evidence.yaml'
 
 ACTIVITY = {
     'steps': 'steps', 'active_kcal': 'active_kcal', 'total_kcal': 'total_kcal',
@@ -53,6 +57,53 @@ class ExportContext:
     packet_id: str
 
 
+@lru_cache(maxsize=1)
+def evidence_settings() -> dict:
+    """Owner-approved evidence bounds (S2/S3, 02.12); the only file this module reads."""
+    import yaml
+    data = yaml.safe_load(_SETTINGS.read_text(encoding='utf-8')) or {}
+    session = data.get('complete_sleep_session') or {}
+    bounds = {k: float(session[k]) for k in
+              ('coverage_tolerance_hours', 'min_in_bed_hours', 'max_in_bed_hours')}
+    min_n = int(data['hrv_history_min_n'])
+    if (not all(math.isfinite(v) and v >= 0 for v in bounds.values())
+            or bounds['min_in_bed_hours'] >= bounds['max_in_bed_hours'] or min_n < 1):
+        raise ValueError('sleep_evidence.yaml: invalid bounds')
+    return {'complete_sleep_session': bounds, 'hrv_history_min_n': min_n}
+
+
+def _hae_time(value):
+    return datetime.strptime(str(value), '%Y-%m-%d %H:%M:%S %z')
+
+
+def complete_sleep_session(value, received_at) -> bool:
+    """A whole night, not a fragment: asleep + awake covers the in-bed window.
+
+    Since Last Sync packets carry later fragments of the same night with the same
+    in-bed window; their asleep + awake falls short of in-bed. Naps are shorter than
+    the minimum in-bed window and never complete a night.
+    """
+    if not isinstance(value, dict):
+        return False
+    bounds = evidence_settings()['complete_sleep_session']
+    try:
+        in_bed, asleep, awake = (float(value[k]) for k in ('inBed', 'totalSleep', 'awake'))
+        start, end = _hae_time(value['inBedStart']), _hae_time(value['inBedEnd'])
+        received = datetime.fromisoformat(received_at)
+        if received.utcoffset() is None:
+            return False
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not all(math.isfinite(v) and v >= 0 for v in (in_bed, asleep, awake)):
+        return False
+    tolerance = bounds['coverage_tolerance_hours']
+    window = (end - start).total_seconds() / 3600
+    return (bounds['min_in_bed_hours'] <= in_bed <= bounds['max_in_bed_hours']
+            and abs(window - in_bed) <= tolerance
+            and abs(asleep + awake - in_bed) <= tolerance
+            and end <= received)
+
+
 def describe_day(day: str, summary: dict, shapes: dict, context: ExportContext,
                  first_day: str) -> dict:
     """Return validated per-metric coverage, never infer fullness from a large value."""
@@ -77,6 +128,8 @@ def describe_day(day: str, summary: dict, shapes: dict, context: ExportContext,
             reason = 'invalid_units_or_value'
         elif not single_day:
             reason = 'ambiguous_daily_shape'
+        elif key == 'sleep' and complete_sleep_session(value, context.received_at):
+            state, reason = 'complete_day', 'complete_sleep_session'
         elif declared and daily and start <= target <= end:
             if key == 'sleep':
                 # First query day may clip a night beginning before midnight.
@@ -120,10 +173,11 @@ def _valid_coverage(meta):
         return False
     try:
         stamp = datetime.fromisoformat(meta['received_at'])
+        session = meta.get('state') == 'complete_day' and meta.get('reason') == 'complete_sleep_session'
         return (stamp.utcoffset() is not None and
                 bool(re.fullmatch('[a-f0-9]{64}', meta['packet_id'])) and
                 meta.get('source') == 'AppleHealth' and
-                meta.get('period') in _FULL_PERIODS and meta.get('aggregation') == 'day')
+                (session or (meta.get('period') in _FULL_PERIODS and meta.get('aggregation') == 'day')))
     except (KeyError, TypeError, ValueError):
         return False
 

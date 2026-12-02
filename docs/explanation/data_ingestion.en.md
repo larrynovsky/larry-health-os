@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/data_ingestion.md sha256:26efc7e99a55 -->
+<!-- translation-of: docs/explanation/data_ingestion.md sha256:4807b85867c5 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](data_ingestion.md)
@@ -59,7 +59,7 @@ Daily totals require a declared calendar range (Default: yesterday and today), d
 
 With incomplete coverage, activity and sleep values remain visible in daily reads and SQLite and are marked provisional. A confirmed daily snapshot takes precedence. Overlapping or retried packets are never added together. `get_stats` excludes provisional sleep and steps from the corresponding averages. Independent source primaries remain intact. Reports explain incomplete export. SQLite failure logs only its type and returns HTTP 503. JSON and SQLite are separate commits: interrupted persistence requires retry and is never acknowledged as success. Oracles: `tests/unit/test_hae_snapshot_policy.py`, `tests/integration/test_hae_snapshots.py`.
 
-Actual HAE packets include **Since Last Sync** and **Default** settings. Use a calendar range and daily grouping if you need confirmed totals. Existing configurations can continue to supply visible provisional observations with coverage marked. [Header measurement in PR #7](https://github.com/larrynovsky/larry-health-os/pull/7#issuecomment-7324206365).
+Actual HAE packets include **Since Last Sync** and **Default** settings. Use a calendar range and daily grouping if you need confirmed totals. Existing configurations can continue to supply visible provisional observations with coverage marked. [Header measurement in PR #7](https://github.com/larrynovsky/larry-health-os/pull/7#issuecomment-7324206365). Apple sleep is also confirmed by the session itself, without a calendar range: asleep plus awake covers the in-bed window within tolerance, the window is within bounds and ended before receipt. Fragments of the same night (sent by Since Last Sync) never replace a confirmed night. Bounds live in `methodology/sleep_evidence.yaml`.
 
 ## Direct AutoSleep (2026-11-15)
 

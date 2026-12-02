@@ -1,0 +1,35 @@
+{
+  "module": "lifestyle_agents",
+  "public": [
+    "LifestyleAgent",
+    "SleepAgent",
+    "MovementAgent",
+    "StressAgent",
+    "EnergyAgent",
+    "run_lifestyle_agents"
+  ],
+  "depends_on": [
+    {
+      "module": "health_db",
+      "uses": [
+        "get_day",
+        "get_stats"
+      ],
+      "why": "Existing tenant-bound canonical read facade and thresholds; AutoSleep evidence comes from its metrics owner."
+    },
+    {
+      "module": "autosleep_payload",
+      "uses": [
+        "format_report_estimates"
+      ],
+      "why": "Pure source-labelled estimate renderer used before daily/MDT reasoning."
+    }
+  ],
+  "disposability": null,
+  "_note": "Existing module, legacy dependencies not exhaustively extracted; new dependency recorded on touch. No new source module or alternative model gateway.",
+  "autosleep_reasoning_2026_11_22": {
+    "owner": "SleepAgent.generate_brief; canonical data owned by metrics_db",
+    "contract": "Include coherent source AutoSleep deep/quality before model generation in daily briefs and MDT. Do not apply Watch/Oura deep thresholds or baseline means to app estimates; quality is hours, not score. Missing estimates remain unavailable, not zero. Other sources keep existing behavior.",
+    "oracle": "tests/integration/test_autosleep_report_data.py"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "module": "autosleep_analysis",
+  "public": [
+    "evidence_id",
+    "request_text",
+    "extract_text",
+    "validate_record"
+  ],
+  "depends_on": [],
+  "disposability": {
+    "verdict": "disposable",
+    "date": "2026-11-22",
+    "oracle": "tests/unit/test_autosleep_analysis.py",
+    "rationale": "Pure optional source-evidence and bounded response-section contract. No storage, transport, clock or model dependencies.",
+    "items": {
+      "D1": "Owns the one existing-call sleep-assessment protocol, not medical thresholds.",
+      "D2": "Explicit basis/report/time inputs; no globals carrying patient state.",
+      "D3": "Source observations and model hypotheses remain distinct; no clinical score or validation claimed.",
+      "D4": "Standard library only; no I/O, source paths or provider imports.",
+      "D5": "Marker, truncation, bounds, timezone and input-revision tests plus end-to-end fake-model integration.",
+      "D6": "Used by daily GP, agent report owner and dashboard read model through public operations."
+    }
+  },
+  "protocol": {
+    "version": "larry.autosleep.analysis.v1",
+    "input": "Whitelisted coherent AutoSleep snapshot, dated prior-day HRV/RHR and same-source 7/30-day descriptive means with per-metric counts.",
+    "output": "A bounded paragraph from the existing sanitized GP response; plain text, not a second model call or medical score. Missing or invalid markers do not produce a cached conclusion.",
+    "freshness": "Fingerprint tracks physical source evidence. Separate context_id hashes the complete daily prompt/system/model for idempotency of regenerated clinical context. Dashboard freshness matches sleep/HRV/history, not every other medical record change.",
+    "failure": "Invalid protocol -> no cached analysis, visible waiting state; main report continues. Clinical acceptance requires maintainer review."
+  }
+}

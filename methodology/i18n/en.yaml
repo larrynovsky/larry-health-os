@@ -574,6 +574,8 @@ onboarding.task.connect_apple: "Ask the person who set up your bot to connect Ap
 literature.task.content: "{summary}\n\nSource: “{title}” ({year}), article number in the PubMed medical library: {pmid}.\nWhy: {reason}"
 survivorship.task.content: "{summary}\n\nWhy: {reason}\nSource: review of recovery data after treatment."
 gp.report.no_sensor_data: "No sensor data for {date}."
+gp.autosleep.read_failed: "Additional AutoSleep estimates are unavailable right now because of a data read error."
+gp.autosleep.changed_during_report: "AutoSleep estimates changed while this report was being prepared; they are not included in it."
 gp.task.lab_recency: "(last tested: {parts})"
 experiments.error.not_found: "Experiment #{experiment_id} was not found."
 experiments.reply.report: "Your experiment report — {name}\n\n{report}"

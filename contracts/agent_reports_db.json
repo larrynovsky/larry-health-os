@@ -1,0 +1,29 @@
+{
+  "module": "agent_reports_db",
+  "public": [
+    "save_agent_report",
+    "get_agent_report",
+    "get_reports_with_findings",
+    "save_autosleep_analysis",
+    "get_autosleep_analysis"
+  ],
+  "depends_on": [
+    {
+      "module": "autosleep_analysis",
+      "uses": [
+        "validate_record"
+      ],
+      "why": "Validate generated assessment protocol before storage/read."
+    },
+    {
+      "module": "health_db",
+      "uses": [
+        "get_conn"
+      ],
+      "why": "Existing tenant connection; facade cycle stays only at established trailing import.",
+      "legacy": "Existing domain/facade arrangement, not newly introduced."
+    }
+  ],
+  "disposability": null,
+  "_note": "Existing domain owner. New immutable AutoSleep assessment contract and explicit transaction are described in contracts/health_db.json; no new schema or generic store."
+}

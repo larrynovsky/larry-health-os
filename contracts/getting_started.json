@@ -9,7 +9,9 @@
       "module": "metrics_db",
       "uses": [
         "SOURCE_SIGNATURE",
-        "SOURCE_STALE_DAYS"
+        "SOURCE_STALE_DAYS",
+        "get_autosleep_source_status",
+        "get_autosleep_analysis_basis"
       ],
       "why": "провенанс колонок источника и порог свежести прибора — их дом там, второго не заводим",
       "legacy": "доменный модуль до гейта одноразовости; контракт не заводился"
@@ -78,6 +80,21 @@
       ],
       "why": "единый критерий незавершённых строк для карточки и листа подтверждения",
       "legacy": "доменный модуль до гейта одноразовости"
+    },
+    {
+      "module": "autosleep_analysis",
+      "uses": [
+        "evidence_id"
+      ],
+      "why": "Compare saved sleep assessment with current selected-source evidence; pure policy."
+    },
+    {
+      "module": "agent_reports_db",
+      "uses": [
+        "get_autosleep_analysis"
+      ],
+      "why": "Read immutable generated assessment through its owner; no dashboard writes.",
+      "legacy": "Existing agent_reports owner, contract in contracts/health_db.json."
     }
   ],
   "disposability": {
@@ -92,6 +109,10 @@
     },
     "rationale": "Модуль можно переписать с нуля по каталогу и тесту: судьи — запросы к таблицам, пороги импортируются из их домов.",
     "date": "2026-10-02",
+    "oracle": "tests/unit/test_getting_started.py"
+  },
+  "autosleep_card_2026_11_22": {
+    "contract": "Conditionally replace existing oura-id Sleep and recovery card on HOME /, not /labs. No AutoSleep source -> legacy Oura card. Accepted AutoSleep -> source-specific copy and last input date; absence/staleness/incoherence explicitly shown. Show cached existing-daily-GP analysis, including dated HRV and same-source history. No fresh assessment -> waiting, changed basis -> outdated. Same GET does not call a model or persist data. Receipt is source day, not Telegram delivery. Text is autoescaped by existing template.",
     "oracle": "tests/unit/test_getting_started.py"
   }
 }

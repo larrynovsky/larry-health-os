@@ -576,6 +576,8 @@ onboarding.task.connect_apple: "Подключить «Здоровье» на i
 literature.task.content: "{summary}\n\nИсточник: статья «{title}» ({year}), номер в медицинской библиотеке PubMed: {pmid}.\nПочему: {reason}"
 survivorship.task.content: "{summary}\n\nПочему: {reason}\nИсточник: разбор данных о восстановлении после лечения."
 gp.report.no_sensor_data: "Нет данных от датчиков за {date}."
+gp.autosleep.read_failed: "Дополнительные оценки AutoSleep сейчас недоступны из-за ошибки чтения данных."
+gp.autosleep.changed_during_report: "Оценки AutoSleep обновились во время подготовки отчёта; в этот отчёт они не включены."
 gp.task.lab_recency: "(последний раз сдано: {parts})"
 experiments.error.not_found: "Эксперимент #{experiment_id} не найден."
 experiments.reply.report: "ОТЧЁТ ПО ЭКСПЕРИМЕНТУ — {name}\n\n{report}"

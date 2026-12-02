@@ -1,0 +1,34 @@
+{
+  "module": "autosleep_payload",
+  "public": [
+    "parse_snapshot",
+    "format_report_estimates"
+  ],
+  "depends_on": [],
+  "disposability": {
+    "verdict": "disposable",
+    "date": "2026-11-15",
+    "oracle": "tests/unit/test_autosleep_payload.py",
+    "rationale": "Pure validation of an explicit Shortcuts snapshot; independently replaceable from its observable contract.",
+    "items": {
+      "D1": "Owns parsing and validation of AutoSleep source snapshots, not transport/storage.",
+      "D2": "Receipt time and optional fallback zone are explicit. Calendar dates come from the supplied sleep zone.",
+      "D3": "Engineering freshness/rounding only; AutoSleep estimates never promoted to Apple sleep stages.",
+      "D4": "Only Python standard library; no patient paths, secrets, models or network.",
+      "D5": "Synthetic locale, freshness, duration and mismatch controls.",
+      "D6": "Named validated result consumed by the existing SQLite owner and transport adapter."
+    }
+  },
+  "contract": {
+    "version": "larry.autosleep.v1",
+    "input": "Schema, optional sleep timezone, ISO captured_at, optional time_asleep dictionary and optional sleep_rings. REM in decimal hours can be mapped to sleep_rings.rem_hours.",
+    "result": "Validated AutoSleepSession keyed by wake-up day in the sleep IANA zone. An empty or zero-duration session returns None without storage effects.",
+    "validation": "Session offsets must match the sleep zone. Receipt and capture are compared as instants. Session duration, freshness and optional estimate bounds use the existing engineering tolerances.",
+    "failure": "Invalid timezone, timing, or inconsistent evidence yields a validation error. Transport logs only a safe reason code."
+  },
+  "report_renderer": {
+    "date": "2026-11-17",
+    "contract": "Pure factual footer from coherent source-labelled snapshot. Target day and direct-source marker required; absent/invalid values omitted, measured zero retained. Rounded decimal-hour exports displayed as approximate minutes; quality is duration, not a clinical score. No Apple-stage thresholds or interpretation. As of 2026-11-22 this pure renderer is also used to label evidence before reasoning; it does not perform or validate clinical interpretation.",
+    "oracle": "tests/integration/test_autosleep_report_data.py"
+  }
+}

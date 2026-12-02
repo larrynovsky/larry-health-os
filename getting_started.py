@@ -162,6 +162,43 @@ def _device(ctx, source: str, secret: str):
     return _r("ok", "device.ok", receipt=str(last))
 
 
+
+def _sleep_device(ctx):
+    from metrics_db import get_autosleep_source_status, SOURCE_STALE_DAYS
+    status = get_autosleep_source_status(ctx.conn, today=ctx.today)
+    if status is None:
+        return _device(ctx, "Oura", "oura_token")
+    age = (ctx.today - date.fromisoformat(status.latest_day)).days
+    if not status.snapshot_valid:
+        result = _r("broken", "autosleep.invalid", receipt=status.latest_day)
+    elif age > SOURCE_STALE_DAYS:
+        result = _r("broken", "autosleep.stale", receipt=status.latest_day, age=age)
+    elif age > 0:
+        result = _r("wait", "autosleep.wait", receipt=status.latest_day)
+    else:
+        result = _r("ok", "autosleep.ok" if status.has_estimates else "autosleep.basic",
+                    receipt=status.latest_day, n=status.valid_days)
+    analysis = None
+    analysis_error = False
+    try:
+        from metrics_db import get_autosleep_analysis_basis
+        from agent_reports_db import get_autosleep_analysis
+        from autosleep_analysis import evidence_id
+        basis = get_autosleep_analysis_basis(status.latest_day,conn=ctx.conn)
+        if basis is not None:
+            analysis = get_autosleep_analysis(ctx.conn,day=status.latest_day,fingerprint=evidence_id(basis))
+    except (sqlite3.Error,ValueError,TypeError,KeyError) as exc:
+        import logging
+        logging.getLogger(__name__).error("autosleep dashboard analysis unavailable type=%s",type(exc).__name__)
+        analysis_error = True
+    if analysis_error and result['state']!='broken':
+        result = _r('broken','autosleep.analysis_error',receipt=status.latest_day)
+    if analysis is not None:
+        analysis = dict(analysis, fresh=analysis['fresh'] and age==0)
+    if result['state']=='ok' and (analysis is None or not analysis['fresh']):
+        result = _r('wait','autosleep.analysis_pending' if analysis is None else 'autosleep.analysis_stale',receipt=status.latest_day)
+    return result | {"variant": "autosleep", "analysis": analysis}
+
 def _place(ctx):
     if ctx.has_table("system_config") and ctx.one(
             "SELECT 1 FROM system_config WHERE key='location.home_lat'"):
@@ -287,7 +324,7 @@ def _food(ctx):
 
 JUDGES: dict[str, Callable[[_Ctx], dict]] = {
     "about": _about, "record": _record, "labs": _labs, "genome": _genome,
-    "oura": lambda c: _device(c, "Oura", "oura_token"),
+    "oura": _sleep_device,
     "apple": lambda c: _device(c, "Apple Health", "hae_ingest_token"),
     "place": _place, "calendar": _calendar, "brief": _brief, "alerts": _alerts,
     "links": _links, "hyp": _hyp, "consult": _consult, "doctor": _doctor,
@@ -299,6 +336,8 @@ JUDGES: dict[str, Callable[[_Ctx], dict]] = {
 
 def _render(cat: dict, cap: dict, res: dict, lang: str | None) -> dict:
     import i18n
+    if res.get("variant") == "autosleep":
+        cap = {**cap, **cat["variants"]["autosleep"]}
     pick = lambda v: i18n.pick(v, lang)  # noqa: E731
     params = res["params"]
     st = cat["states"][res["state"]]
@@ -308,6 +347,9 @@ def _render(cat: dict, cap: dict, res: dict, lang: str | None) -> dict:
     if howto and not (primary and primary["href"] == howto):
         secondary = {"text": pick(cap.get("howto_label") or cat["page"]["howto"]), "href": howto}
     return {
+        "analysis": res.get("analysis"),
+        "analysis_title": pick(cat["page"].get("autosleep.analysis_title",{})) if res.get("variant")=="autosleep" else "",
+        "analysis_stale": pick(cat["page"].get("autosleep.analysis_stale",{})) if res.get("variant")=="autosleep" else "",
         "id": cap["id"], "group": cap["group"], "optional": bool(cap.get("optional")),
         "state": res["state"], "icon": st["icon"],
         "label": i18n.t("person.lab.waiting_label", lang) if cap["id"] == "labs" and res["pending"] else pick(st["label"]),

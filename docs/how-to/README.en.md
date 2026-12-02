@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/README.md sha256:d8a8f8f89c0a -->
+<!-- translation-of: docs/how-to/README.md sha256:b07a7aa2fc31 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](README.md)
@@ -41,6 +41,7 @@ No terminal needed.
 - [Connect an Oura ring](connect_oura.md)
 - [Connect iPhone Health and Apple Watch](connect_apple_health.md)
   (the safe path over Tailscale — [separately](connect_apple_health_tailscale.md))
+- [Connect AutoSleep sleep for analysis and the home page](autosleep_analysis.md)
 
 ## 2. You maintain your own installation
 

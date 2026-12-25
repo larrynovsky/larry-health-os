@@ -21,7 +21,7 @@
   },
   "contract": {
     "version": "larry.autosleep.v1",
-    "input": "Schema, optional sleep timezone, ISO captured_at, optional time_asleep dictionary and optional sleep_rings. REM in decimal hours can be mapped to sleep_rings.rem_hours.",
+    "input": "Schema, optional sleep timezone, ISO captured_at, optional time_asleep dictionary and optional sleep_rings. REM duration in decimal hours accepts exactly one of rem_hours, REM or БДГ when supplied. Percentage fields are ignored.",
     "result": "Validated AutoSleepSession keyed by wake-up day in the sleep IANA zone. An empty or zero-duration session returns None without storage effects.",
     "validation": "Session offsets must match the sleep zone. Receipt and capture are compared as instants. Session duration, freshness and optional estimate bounds use the existing engineering tolerances.",
     "failure": "Invalid timezone, timing, or inconsistent evidence yields a validation error. Transport logs only a safe reason code."

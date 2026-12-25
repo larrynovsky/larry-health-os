@@ -81,3 +81,15 @@ def test_rem_duration_cannot_exceed_sleep_duration():
     sample["sleep_rings"]["rem_hours"] = "8"
     with pytest.raises(ValueError, match="inconsistent_estimate"):
         parse_snapshot(sample, received_at=NOW)
+
+
+def test_russian_rem_duration_is_distinct_from_ring_progress():
+    sample = payload()
+    rings = sample["sleep_rings"]
+    rings["БДГ%"] = "75"
+    assert "autosleep_rem_hours" not in parse_snapshot(sample, received_at=NOW).estimates
+    rings["БДГ"] = "1,20"
+    assert parse_snapshot(sample, received_at=NOW).estimates["autosleep_rem_hours"] == 1.2
+    rings["REM"] = "1,00"
+    with pytest.raises(ValueError, match="missing_or_ambiguous_field"):
+        parse_snapshot(sample, received_at=NOW)

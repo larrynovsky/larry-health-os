@@ -11,7 +11,7 @@ import re
 ESTIMATE_FIELDS = {
     'autosleep_deep_hours': ('Deep', 'Глубокий'),
     'autosleep_quality_hours': ('Quality', 'Качеств.'),
-    'autosleep_rem_hours': ('rem_hours', 'REM'),
+    'autosleep_rem_hours': ('rem_hours', 'REM', 'БДГ'),
 }
 
 @dataclass(frozen=True)

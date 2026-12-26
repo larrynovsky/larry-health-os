@@ -161,7 +161,10 @@ def recognition_prompts() -> tuple[str, str]:
 
 _MAX_EDGE = 1568   # рекомендованный максимум длинной стороны для vision API
 _JPEG_Q = 85
-_MAX_PAGES = int(os.environ.get("HEALTH_LAB_MAX_PAGES", "20"))  # анти-runaway (дефолт 20); override env HEALTH_LAB_MAX_PAGES для больших многостраничных буклетов
+# Предохранитель расхода, НЕ предел API: страницы и так читаются по одной (_vision_call), длина
+# документа в запрос не входит. До 2026-12-20 стояло 20 — бот отказал в обычном бланке на 21 страницу
+# (решение владельца: ограничение снять). 200 ловит присланную по ошибке книгу (2 вызова на страницу).
+_MAX_PAGES = int(os.environ.get("HEALTH_LAB_MAX_PAGES", "200"))
 
 
 class PageLimitExceeded(ValueError):
@@ -540,8 +543,11 @@ def _reconcile(p1: list[dict], p2: list[dict]) -> list[dict]:
 def recognize(doc_path: str | Path, date: str,
               model_pass1: str = _MODEL_PASS1, model_pass2: str = _MODEL_PASS2,
               vocab: list[str] | None = None,
-              pages: list[int] | None = None) -> dict:
+              pages: list[int] | None = None, on_page=None) -> dict:
     """Ансамблевое распознавание одного документа.
+
+    `on_page()` зовётся перед каждой страницей: длинный документ читается десятки минут, и
+    вызывающая служба должна успевать отмечаться живой.
 
     Возвращает {source_file, date, extractor_version, tests:[...], stats}.
     tests — после реконсиляции, с pass1_value/pass2_value/value_agreement/confidence.
@@ -567,6 +573,8 @@ def recognize(doc_path: str | Path, date: str,
     last_read = None   # B1: перенос прочитанной даты на страницы-продолжения
     pages_read = []
     for idx, png in zip(numbers, rendered):
+        if on_page:
+            on_page()
         p1 = _vision_call(png, prompt_p1, model_pass1)
         p2 = _vision_call(png, prompt_p2, model_pass2)
         p1_total += len(p1)

@@ -74,9 +74,9 @@ def test_tried_card_goes_to_the_back_of_the_queue():
 def test_repair_step_remembers_when_card_was_tried(monkeypatch):
     store = {"warn:a": {"kind": "dev_fix", "status": "open", "created": "2026-10-01", "summary": "x"}}
     monkeypatch.setattr(nr, "_repair_one",
-                        lambda c, ev, a, r, now: {"card": c["id"], "status": "author_failed"})
+                        lambda c, ev, a, r, now, past=None: {"card": c["id"], "status": "author_failed"})
     state: dict = {}
-    nr.repair_step(store, {}, "", state, None, None, now=1234.0, harm={})
+    nr.repair_step(store, {}, "", state, None, None, now=1234.0, harm={}, past=lambda cid: [])
     assert state["tried_at"] == {"warn:a": 1234}
 
 

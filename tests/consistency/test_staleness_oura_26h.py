@@ -66,7 +66,7 @@ def test_no_data_at_all_treated_as_stale(db, clock):
     assert row[0] is None, "БД пуста"
 
     # Логически — это «бесконечно stale», что должно поднять алерт
-    # Проверка интегрируется через integrity_tests.check_data_freshness()
+    # Ночной датчик судит не данные, а метку синхронизации: integrity_tests.check_tenant_oura_sync (06.12)
 
 
 def test_clock_inject_overrides_real_time(db, clock):

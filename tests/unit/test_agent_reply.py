@@ -68,14 +68,51 @@ def test_ответ_строится_из_окна_данных_и_уходит_
                     "kind": "answer", "reply_to": LETTER["message_id"]}]
 
 
-def test_чужой_адресат_не_получает_ответа_и_модель_не_зовётся(model):
-    assert agent_reply.reply_to_letter({**LETTER, "peer": "someone-else"}) is None
-    assert model.calls == [] and _out(model.box) == []
+def test_агент_вне_списка_получает_служебный_ответ_без_данных(model):
+    """12.12: письмо агента вне списка health принимал и молча хоронил — отправитель видел «принято»."""
+    import i18n
+    rid = agent_reply.reply_to_letter({**LETTER, "peer": "someone-else"})
+    assert rid and model.calls == []                                   # модель и окно данных не зовутся
+    assert _out(model.box) == [{"to": ["someone-else"], "subject": "Re: как спал?",
+                                "body": i18n.t("agent_reply.notice", hours=24),   # постоянный текст, не данные
+                                "kind": "notice", "reply_to": LETTER["message_id"]}]
 
 
-def test_пустой_адресат_в_настройке_выключает_ответы(model):
+def test_ответ_вне_списка_не_касается_окна_данных(model, monkeypatch):
+    """Решение владельца 12.12: кому можно — решает книга, что можно — агент. Вне списка — ни строки из окна."""
+    touched, real = [], mcp_tools.call
+    monkeypatch.setattr(mcp_tools, "call", lambda *a, **k: (touched.append(a), real(*a, **k))[1])
+    memory = patient_context.reasoning_block()
+    monkeypatch.setattr(patient_context, "reasoning_block", lambda: touched.append("memory") or memory)
+    assert agent_reply.reply_to_letter({**LETTER, "peer": "someone-else"})
+    body = _out(model.box)[0]["body"]
+    assert touched == [] and model.calls == []            # бриф, метрики, проблемы, анализы, память — не читались
+    window = agent_reply._context() + "\n" + memory        # и что бы ни читалось — в теле этого нет
+    lines = {line.strip() for line in window.splitlines() if len(line.strip()) >= 8}
+    assert lines and not [line for line in lines if line in body]
+
+
+def test_служебный_ответ_один_на_отправителя_за_окно_и_выключается_нулём(model):
+    assert agent_reply.reply_to_letter({**LETTER, "peer": "someone-else"})
+    assert agent_reply.reply_to_letter({**LETTER, "peer": "someone-else", "message_id": "<synthetic-2@example>"}) is None
+    assert agent_reply.reply_to_letter({**LETTER, "peer": "third-agent"})          # окно своё у каждого отправителя
+    assert [r["to"] for r in _out(model.box)] in ([["someone-else"], ["third-agent"]], [["third-agent"], ["someone-else"]])
+    _cfg("agent_mail.notice_cooldown_hours", 0)
+    assert agent_reply.reply_to_letter({**LETTER, "peer": "fourth-agent"}) is None and len(_out(model.box)) == 2
+
+
+def test_сломанная_настройка_окна_громкая_а_не_тихий_пропуск(model):
+    _cfg("agent_mail.notice_cooldown_hours", "сутки")
+    with pytest.raises(ValueError):
+        agent_reply.reply_to_letter({**LETTER, "peer": "someone-else"})
+    assert _out(model.box) == []
+
+
+def test_пустой_адресат_в_настройке_выключает_ответы_данными(model):
+    """Пустой список — ровно случай 12.12: данных не получает никто, но отправитель узнаёт об этом."""
     _cfg("agent_mail.assistant", "")
-    assert agent_reply.reply_to_letter(LETTER) is None and model.calls == []
+    assert agent_reply.reply_to_letter(LETTER) and model.calls == []
+    assert [r["kind"] for r in _out(model.box)] == ["notice"]
 
 
 def test_нечего_отвечать_не_шлёт_письмо(model):

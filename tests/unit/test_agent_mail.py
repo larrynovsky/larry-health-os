@@ -34,6 +34,10 @@ def box(tmp_path, monkeypatch):
     (root / "alive").write_text(str(NOW.timestamp()))
     monkeypatch.setenv("AGENT_MAIL_DIR", str(root))
     monkeypatch.setattr(health_db, "DB_PATH", tmp_path / "health.db")
+    # Адрес ассистента — из файла внутри tmp (§20). Без этой строки в окружении владельца (HEALTH_DATA_DIR задан,
+    # is_owner() → True) сид читал настоящий private/agent_mail.yaml, и answers_to зависел от машины: утренний
+    # run_checks владельца краснел, а прогон тенанта был зелёным (ночные карточки 2026-12-14-458c569d, -b8401ad8).
+    monkeypatch.setattr(health_db, "AGENT_MAIL_PRIVATE", tmp_path / "private" / "agent_mail.yaml")
     health_db._migrate_patient_profile_and_config()
     health_db._migrate_agent_mail()
     sec = tmp_path / "secrets"
@@ -165,6 +169,7 @@ def test_default_is_tenant_data_dir_and_symlink_escape(box, monkeypatch):
     ({"assistant-example": "undelivered"}, None, "sent:failed"),
     ({"assistant-example": "rejected"}, None, "sent:failed"),
     ({}, "foreign_owner", "refused"),
+    ({}, "foreign_data", "refused"),
 ])
 def test_receipts_fault_once_across_polls(box, monkeypatch, statuses, refused, state):
     faults = []
@@ -226,8 +231,11 @@ def test_job_takes_and_acks_without_telegram(box, monkeypatch):
     _incoming(box, wrapped="x" * 4000)
     run = _job(monkeypatch, box, _no_telegram)
     run(); run()
-    assert (box / "ack" / K1).exists() and _rows()[0]["state"] == "acked"
-    assert len(_rows()) == 1
+    rows = _rows()
+    assert (box / "ack" / K1).exists() and [r["state"] for r in rows if r["direction"] == "in"] == ["acked"]
+    # адресат в настройке пуст → отправитель вне списка: принято И один служебный ответ, а не тишина (12.12)
+    assert [(r["kind"], r["peer"]) for r in rows if r["direction"] == "out"] == [("notice", '["assistant-example"]')]
+    assert json.loads((box / "answers_to").read_text())["answers_with_data"] == []
 
 
 def test_fact_extraction_failure_does_not_block_letter(box, monkeypatch):
@@ -452,3 +460,14 @@ def test_task_link_and_first_handover_survive_receipt_repoll(box, monkeypatch):
 def test_invalid_task_link_rejected(box, ids):
     with pytest.raises(ValueError, match="task_ids"):
         agent_mail.send(["assistant-example"], "Tasks", "Synthetic", kind="task", task_ids=ids)
+
+
+def test_answers_to_file_and_per_peer_count(box):
+    """Кому health отвечает данными — видно файлом в каталоге моста, без открытия базы (infra 12.12)."""
+    agent_mail.publish_peers({"b-agent", "a-agent"})
+    assert json.loads((box / "answers_to").read_text()) == {"answers_with_data": ["a-agent", "b-agent"], "at": NOW.timestamp()}
+    agent_mail.publish_peers(set())
+    assert json.loads((box / "answers_to").read_text())["answers_with_data"] == []
+    agent_mail.send(["a-agent"], "t", "b", kind="notice")
+    assert agent_mail.sent_count("notice", 3600, "a-agent") == 1 and agent_mail.sent_count("notice", 3600, "b-agent") == 0
+    assert agent_mail.sent_count("notice", 3600) == 1 and agent_mail.sent_count("answer", 3600, "a-agent") == 0

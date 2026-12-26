@@ -47,8 +47,8 @@ MONITORED: dict[str, str] = {
     "com.larry.health.backup": "check_backup_freshness (SLA 25ч)",
     # ⚰ 26.09: com.larry.health.daily снят (iCloud-путь Apple Health, каталог пуст с 06.07);
     # Apple Health — REST /hae/ingest (KeepAlive-дашборд), живость приёма — check_hae_arrivals_have_owner.
-    "com.larry.health.import-poll": "check_data_freshness (тот же канал биометрии)",
-    "com.larry.health.oura-import": "check_data_freshness",
+    "com.larry.health.import-poll": "check_tenant_oura_sync (метка синхронизации Oura; до 06.12 — check_data_freshness)",
+    "com.larry.health.oura-import": "check_tenant_oura_sync (метка last_import_oura; до 06.12 — check_data_freshness)",
     "com.larry.health.literature-read": "check_literature_freshness",
     # 27.09: кран партнёру включён решением владельца; чтение судится косвенно, как у владельца
     # (свежесть поиска), — смерть одного reader+curator при живом поиске этим не видна.
@@ -83,8 +83,8 @@ MONITORED: dict[str, str] = {
     # ── Покрытие задач каждого тенанта ────────────────────────────────────────
     # Освобождение «тенант пуст до активации» нельзя считать бессрочным:
     # поступление данных требует контроля свежести независимо от ручного статуса.
-    # scan_calendar_staleness обходит всех тенантов; check_data_freshness
-    # однотенантный, поэтому биометрии нужен check_tenant_biometrics_freshness.
+    # scan_calendar_staleness обходит всех тенантов; биометрию всех тенантов судит
+    # check_tenant_oura_sync (синхронизация, §14; до 06.12 — check_tenant_biometrics_freshness).
     # ── 2026-09-01: агент ротации логов заведён вместе со своим датчиком ────────
     # Ратчет поймал его в тот же вечер, когда агент встал: задача была, датчика не
     # было. Артефакт у неё датируемый (stdout-квитанция), поэтому не EXEMPT.
@@ -93,7 +93,7 @@ MONITORED: dict[str, str] = {
     "com.larry.health.import-watchdog": "check_import_pulses_alive (пульс import_watchdog.ran_at старше StartInterval — пропущенный запуск)",
     "com.larry.health.logrotate": "check_logrotate_liveness (свежесть квитанции logs/logrotate.log + хвост `selftest ok`)",
     "com.larry.health.calendar-sync.partner": "check_calendar_freshness (per-tenant: scan_calendar_staleness по всем тенантам)",
-    "com.larry.health.oura-import.partner": "check_tenant_biometrics_freshness (per-tenant HRV, 2026-08-07)",
+    "com.larry.health.oura-import.partner": "check_tenant_oura_sync (per-tenant метка синхронизации; до 06.12 — check_tenant_biometrics_freshness)",
     # ── 2026-09-07: снова census-асимметрия, тот же класс, что 2026-08-07 выше ──
     # Ратчет кричал «нет датчика факта исполнения» про задачу, покрытую с 05.09:
     # датчик завели вместе с нитью weekly-digest, а в реестр строку не внесли.

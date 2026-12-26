@@ -5,6 +5,7 @@
 (4) секретные пути не доходят до промпта. API не зовётся: render/judge — вне периметра
 (их оракул — dry-run на Studio, квитанция коммита).
 """
+import json
 from datetime import datetime
 
 import pytest
@@ -139,6 +140,68 @@ def test_чужой_блок_из_общей_папки_блокирует_и_т
     assert wd.verdicts("2026-W42", ["health"]) == {"health": None}    # своего нет — ждём
 
 
+def test_блок_гейтом_генератора_не_выдаётся_за_пропавший_вердикт(tmp_path, monkeypatch):
+    """W48 (29.11): текст отбит гейтом генератора → write_tenant_verdict не пишет файла ни у
+    одного тенанта, свой тег = None, и алерт звучал «missing verdicts=1» — искали вердикт,
+    которого быть не могло. Причина обязана называть гейт генератора и его класс."""
+    monkeypatch.setattr(wd, "OUT_DIR", tmp_path)
+    w = "2026-W48"
+    # Как было на деле: W48 отбит словарём за «датчик» (weekly_digest.log 28.11 22:00), kind lexicon.
+    digest = {"week": w, "text": None, "gate": {"verdict": "blocked", "kind": "lexicon",
+                                                 "hits_class": ["jargon:датчик"]}}
+    (tmp_path / f"{w}.json").write_text(json.dumps(digest))
+    assert wd.write_tenant_verdict(w, "health") is None
+    verd = wd.verdicts(w, ["health"])
+    assert verd == {"health": None}
+    assert wd.due(datetime(2026, 11, 29, 9, 0), digest, verd, "2026-W47") == "blocked"
+    reason = wd.block_reason(digest, verd)
+    assert reason == "generator gate blocked (lexicon)"
+    assert "missing" not in reason
+    # остальные ветки — та же очерёдность, что в due()
+    assert wd.block_reason(None, {"health": None}) == "no digest file"
+    assert wd.block_reason(D, {"health": "pass", "health_partner": "blocked"}) == \
+        "tenant verdict blocked: health_partner"
+    assert wd.block_reason(D, {"health": "pass", "health_partner": None}) == "missing verdicts=1"
+
+
+def test_outbox_alert_names_generator_gate_not_missing_verdict(db, tmp_path, monkeypatch):
+    """Поведение, а не функция (ревью 29.11, ce1d474b): настоящий weekly_digest_outbox на
+    отбитом тексте недели. W48: генератор отбил текст за jargon:датчик (kind lexicon), файлов
+    вердиктов ни у кого нет — алерт обязан назвать гейт генератора, а не «missing verdicts».
+    Отрицательный контроль: со старой строкой jobs/scheduled.py этот тест красный."""
+    import asyncio
+    import types
+    from zoneinfo import ZoneInfo
+    import config_db
+    import notify
+    from jobs import scheduled
+    w = "2026-W48"
+    monkeypatch.setattr(wd, "OUT_DIR", tmp_path)
+    (tmp_path / f"{w}.json").write_text(json.dumps(
+        {"week": w, "text": None, "gate": {"verdict": "blocked", "kind": "lexicon",
+                                          "hits_class": ["jargon:датчик"]}}))
+
+    class Sunday(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 29, 9, 30, tzinfo=tz)
+    monkeypatch.setattr(scheduled, "_dt", Sunday)
+    monkeypatch.setattr(scheduled, "get_chat_id", lambda: 1)
+    monkeypatch.setattr(scheduled, "_resolve_brief_tz", lambda: (ZoneInfo("UTC"), "UTC", True))
+
+    async def no_send(*a, **kw):
+        raise AssertionError("отбитый текст ушёл читателю")
+    monkeypatch.setattr(scheduled, "send_long", no_send)
+    faults = []
+    monkeypatch.setattr(notify, "fault", lambda tech, **kw: faults.append(tech))
+    asyncio.run(scheduled.weekly_digest_outbox(types.SimpleNamespace(bot=None)))
+    assert len(faults) == 1, faults
+    assert faults[0] == f"weekly_digest: blocked {w}; generator gate blocked (lexicon)", faults[0]
+    assert config_db.get_config(scheduled._DIGEST_ALERT_KEY) == w
+    asyncio.run(scheduled.weekly_digest_outbox(types.SimpleNamespace(bot=None)))
+    assert len(faults) == 1, "алерт о той же неделе повторился"
+
+
 def test_scrub_secret_paths():
     assert wd._scrub_secret_paths("файл ~/.health_secrets/anthropic_key") == "файл <secret-path>"
     assert wd._scrub_secret_paths("/Users/x/.health_secrets_partner/telegram_token и") == "<secret-path> и"
@@ -238,3 +301,34 @@ def test_doctor_pattern_survives_move_from_literal(monkeypatch, tmp_path):
     monkeypatch.setattr(pc, 'pattern', lambda classes: original(classes, root=tmp_path))
     assert wd.gate_text('Dr. Zorblax', frozenset()).verdict == 'blocked'
     assert wd.gate_text('azorblaxish', frozenset()).verdict == 'pass'
+
+
+# ── 21.12.2026: W51 вышла пустой при четырёх коммитах понедельника ─────────────
+# git дополняет дату без времени ТЕКУЩИМ временем суток; коммит в 00:00:30 первого дня
+# недели выпадал при любом запуске позже 00:00:30, то есть всегда.
+
+@pytest.mark.host_only   # зовёт git; в контейнере git нет
+def test_collect_keeps_commit_at_start_of_first_day(tmp_path, monkeypatch):
+    import subprocess
+    from datetime import date
+    env = {"GIT_AUTHOR_DATE": "2026-12-14T00:00:30", "GIT_COMMITTER_DATE": "2026-12-14T00:00:30",
+           "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t", "PATH": "/usr/bin:/bin:/opt/homebrew/bin"}
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "f.txt").write_text("x")
+    subprocess.run(["git", "add", "f.txt"], cwd=tmp_path, check=True, env=env)
+    # временный репозиторий теста: глобальные хуки машины к нему не относятся
+    subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "first-day"], cwd=tmp_path, check=True, env=env)
+    monkeypatch.setattr(wd, "ROOT", tmp_path)
+    got = wd._collect(date(2026, 12, 14), date(2026, 12, 20))
+    assert [c.subject for c in got] == ["first-day"], got
+
+
+def test_quiet_week_writes_empty_file_and_nothing_is_sent(tmp_path, monkeypatch):
+    monkeypatch.setattr(wd, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(wd, "_collect", lambda since, until: [])
+    res = wd.build("2026-W51", dry_run=False)
+    saved = json.loads((tmp_path / "2026-W51.json").read_text(encoding="utf-8"))
+    assert res["empty"] is True and saved["empty"] is True and saved["text"] is None
+    sunday = datetime(2026, 12, 20, 12, 0)
+    assert wd.due(sunday, saved, {}, None) == "done"

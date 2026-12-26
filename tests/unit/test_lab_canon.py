@@ -1,3 +1,4 @@
+import pytest
 """Unit-тесты нормализатора имён аналитов. Сконструированные варианты проверяют синонимы, разделение величин и сохранность неизвестных имён."""
 import lab_canon as C
 
@@ -363,3 +364,35 @@ def test_stool_markers_and_urine_casts_have_canonical_names_2026_09_14():
     assert lc.normalize("Цилиндры (другие)") == "Urine_Casts_other"
     # Граница: соседний мочевой цилиндр как сводился, так и сводится.
     assert lc.normalize("Цилиндры гиалиновые") == "Urine_Casts_hyaline"
+
+
+# Англоязычный бланк: 14 имён ждали в очереди как «не аналит».
+@pytest.mark.parametrize("raw,unit,exp", [
+    ("Reticulocyte Count", "%", "Reticulocytes_pct"),
+    ("Reticulocyte Count", "10^12/L", "Reticulocytes_abs"),
+    ("Bicarbonate", "mmol/L", "Bicarbonate"),
+    ("Albumin/Globulin (A/G) Ratio", "Ratio", "Albumin_Globulin_ratio"),
+    ("Lipoprotein (a)", "nmol/L", "Lp_a"),
+    ("Non HDL - Cholesterol", "mmol/L", "Non_HDL"),
+    ("Cholesterol/HDL Cholesterol Ratio", "", "Chol_HDL_ratio"),
+    ("LDL Cholesterol/HDL Cholesterol Ratio", "", "LDL_HDL_ratio"),
+    ("Triglycerides/HDL Cholesterol Ratio", "", "TG_HDL_ratio"),
+    ("HOMA IR Index", "", "HOMA_IR"),
+    ("Insulin - Fasting", "uIU/mL", "Insulin"),
+    ("Immunoglobulin, IgA", "mg/dL", "IgA_total"),
+    ("Anti - Thyroglobulin Antibody (Anti-Tg)", "IU/mL", "Anti_Thyroglobulin"),
+    ("Anti - Thyroid Peroxidase Antibody (aTPO)", "IU/mL", "Anti_TPO"),
+    ("Anti - Transglutaminase Antibody, IgA", "AU/ml", "Anti_tTG_IgA"),
+])
+def test_english_panel_names_reach_canon(raw, unit, exp):
+    import lab_canon
+    got = lab_canon.dimension_key(lab_canon.normalize(raw), unit)
+    assert got == exp and got in lab_canon.CANONICALS
+
+
+def test_new_ratios_are_distinct_and_unitless():
+    import lab_canon
+    names = {"Chol_HDL_ratio", "LDL_HDL_ratio", "TG_HDL_ratio"}
+    assert all(lab_canon.is_dimensionless(n) for n in names)
+    # значения выдуманы: не-ЛПВП холестерин в ммоль/л ложится в мг/дл, как LDL
+    assert lab_canon.to_conventional("Non_HDL", 3.0, "ммоль/л") == (116.01, "mg/dL")

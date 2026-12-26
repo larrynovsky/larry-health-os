@@ -48,16 +48,41 @@ def _unjudged(reason: str) -> dict:
     return {"verdict": "unjudged", "confidence": None, "judge": "jev", "reason": reason}
 
 
-def report_failure() -> None:
-    """One fault per tenant per rolling day, using the shared notification throttle."""
+# Коды причин, которые judge_pair пишет в журнал и report_failure — в текст fault.
+# Явный список (ревью 29.11, 1c0c327d): проверка одного алфавита [a-z_] пропускала
+# в текст любое значение, report_failure(["synthetic_private_payload"]) — как есть.
+FAULT_CODES = frozenset({"provider_unavailable", "http_error", "invalid_response",
+                         "empty_key", "secret_blocked"})
+
+
+def report_failure(reasons=None) -> None:
+    """One fault per tenant per rolling day, using the shared notification throttle.
+
+    The fault text names WHY: fixed reason codes, or the type of the exception being
+    handled by the caller (never its text). Without it the nightly card could not tell
+    a provider outage from a broken snapshot (card 2026-11-29).
+    """
+    import builtins
+    import sys
     import health_db
     import notify
     from _time_inject import get_now
 
     try:
+        if reasons:
+            why = ",".join(sorted({r if r in FAULT_CODES else "other" for r in reasons}))
+        else:
+            exc = sys.exc_info()[1]
+            # Имя типа — только встроенное исключение: класс из чужого модуля мог бы
+            # нести в имени что угодно, а текст исключения не уходит никогда.
+            name = type(exc).__name__ if exc is not None else None
+            why = ("error:" + name if name and isinstance(getattr(builtins, name, None), type)
+                   and issubclass(getattr(builtins, name), BaseException)
+                   else "error:other" if exc is not None else "unknown")
         state = Path(health_db.DB_PATH).parent / "task_guard_fault.json"
         if notify.claim_repeat("task_guard", state, get_now().timestamp(), 24 * 3600):
-            notify.fault("task_guard: shadow evaluation or audit unavailable", person_key=None)
+            notify.fault(f"task_guard: shadow evaluation or audit unavailable ({why})",
+                         person_key=None)
     except Exception:  # optional fault reporting must not interfere with task persistence
         log.warning("task_guard: fault reporting unavailable")
 
@@ -113,6 +138,9 @@ def judge_pair(new: dict, opened: dict, *, timeout: float) -> dict:
         if len(raw) > 65536:
             result["reason"] = "invalid_response"
             return result
+        # С этой строки тело прочитано целиком: битый JSON или пропавшее поле — invalid_response,
+        # а не provider_unavailable (ревью 29.11: оператор шёл бы проверять сеть зря).
+        result["reason"] = "invalid_response"
         answer = json.loads(raw)["answers"]["pair"]
         choice, confidence = answer["choice"], answer["confidence"]
         probabilities = answer["probabilities"]
@@ -214,7 +242,8 @@ def audit_new_task(new: dict, *, batch: _Batch | None = None, judge=None) -> lis
                 elif verdict["reason"] == "not_configured":
                     batch.not_configured = True
         out.append({**verdict, "open_task_id": task["id"], "evaluated_at": evaluated_at})
-    if any(v["verdict"] == "unjudged" and v["reason"] not in
-           {"not_configured", "breaker_open", "budget"} for v in out):
-        report_failure()
+    failed = [v["reason"] for v in out if v["verdict"] == "unjudged" and v["reason"] not in
+              {"not_configured", "breaker_open", "budget"}]
+    if failed:
+        report_failure(failed)
     return out

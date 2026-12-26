@@ -41,6 +41,30 @@ trap on_exit EXIT
 # Сбоем остаётся одно: держатель замка жив и не отпускает дольше срока ожидания.
 LOCK="${HEALTH_DEPLOY_LOCK:-$HOME/.health_container_deploy.lock}"
 NEXT="$LOCK.next"
+# НОЧНОЙ ПРОГОН ТЕСТОВ (night_repair 63c4c66b, разбор Марвина 25.11). Прогон идёт в cron-контейнере
+# в 00:00 (supercronic), и compose up пересоздаёт этот контейнер — прогон умирает без итога. Так
+# было 22.11: деплой 78713d0e закончился в 00:00:08, итога ночи нет, утром тревога «прогон не
+# состоялся». Ждём ДО замка: ожидание с замком в руках держит очередь, а её срок — 15 минут.
+# Проба — /proc контейнера (ps в образе нет); [s] не даёт пробе найти саму себя.
+suite_running() {
+    if [ -n "${HEALTH_DEPLOY_SUITE_PROBE:-}" ]; then sh -c "$HEALTH_DEPLOY_SUITE_PROBE"; return; fi
+    docker --context "$CTX" exec "${PROJECT}-cron-1" sh -c 'grep -qs "run_full_test_[s]uite" /proc/[0-9]*/cmdline' 2>/dev/null
+}
+wait_suite() {
+    local waited=0 limit="${HEALTH_DEPLOY_SUITE_WAIT_S:-7200}" step="${HEALTH_DEPLOY_SUITE_POLL_S:-30}"
+    suite_running || return 0
+    echo "$(date '+%F %T') идёт ночной прогон тестов в контейнере — жду его конца"
+    while suite_running; do
+        if [ "$waited" -ge "$limit" ]; then
+            echo "$(date '+%F %T') прогон тестов идёт дольше ${limit}s — деплою поверх"
+            return 1
+        fi
+        sleep "$step"; waited=$((waited + step))
+    done
+    echo "$(date '+%F %T') прогон тестов закончился (ждал ~${waited}s)"
+}
+STEP="ожидание ночного прогона тестов"
+wait_suite || true
 STEP="очередь деплоя"
 for i in $(seq 1 "${HEALTH_DEPLOY_WAIT_TRIES:-180}"); do
     if mkdir "$LOCK" 2>/dev/null; then echo $$ > "$LOCK/pid"; break; fi
@@ -120,6 +144,27 @@ STEP="каталог бэкапов на хосте"
 # Бэкапы базы — на диске хоста (install.OWNER_BACKUPS_REL), только владельцу учётки: без каталога
 # docker создал бы его сам с чужими правами.
 mkdir -p "$HOME/container_backups/health" && chmod 700 "$HOME/container_backups" "$HOME/container_backups/health" || exit 1
+STEP="повторная проба ночного прогона"
+# Прогон мог стартовать, пока шла сборка (замок взят до 00:00, compose up — после). Ждать с замком
+# нельзя (очередь, см. выше): отпускаем замок, ждём, и если за это время HEAD ушёл — следующий
+# деплой накроет наш коммит, выходим; иначе берём замок снова и пересоздаём службы.
+if suite_running; then
+    echo "$(date '+%F %T') прогон тестов начался во время сборки ${SHA} — отпускаю замок"
+    rm -rf "$LOCK"
+    wait_suite || true
+    if [ "$(git rev-parse --short HEAD)" != "$SHA" ]; then
+        echo "$(date '+%F %T') HEAD ушёл дальше ${SHA} — его задеплоит следующий, выхожу"
+        DONE=1; exit 0
+    fi
+    STEP="очередь деплоя (повторно)"
+    for i in $(seq 1 "${HEALTH_DEPLOY_WAIT_TRIES:-180}"); do
+        if mkdir "$LOCK" 2>/dev/null; then echo $$ > "$LOCK/pid"; break; fi
+        p=$(cat "$LOCK/pid" 2>/dev/null)
+        if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then rm -rf "$LOCK"; continue; fi
+        sleep "${HEALTH_DEPLOY_WAIT_S:-5}"
+    done
+    [ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] || exit 1
+fi
 STEP="compose up"
 (cd build/docker && docker --context "$CTX" compose -p "$PROJECT" up -d --remove-orphans) || exit 1
 STEP="сверка образа службы cron"

@@ -102,7 +102,7 @@ def send(to: list[str], subject: str, body: str, *, kind: str, reply_to=None, ta
     if len(body) > 8000:
         raise ValueError("agent_mail: body exceeds 8000 characters")
     if kind not in ("probe", "state", "lab_due", "regimen", "protocols", "protocol_fit", "answer", "task",
-                    "nudge"):
+                    "nudge", "notice"):
         raise ValueError("agent_mail: invalid kind")
     if reply_to is not None:
         _text(reply_to, "reply_to")
@@ -146,7 +146,7 @@ def poll_sent() -> None:
             raise ValueError("agent_mail: receipt identity mismatch")
         statuses, refused = receipt.get("statuses"), receipt.get("refused")
         allowed = {"delivered", "held", "undelivered", "rejected"}
-        reasons = {"foreign_owner", "unknown_rcpt", "from_field", "bad_json", "too_long"}
+        reasons = {"foreign_owner", "foreign_data", "unknown_rcpt", "from_field", "bad_json", "too_long"}
         if (not isinstance(statuses, dict) or any(not isinstance(v, str) or v not in allowed for v in statuses.values())
                 or (refused is not None and (not isinstance(refused, str) or refused not in reasons))):
             raise ValueError("agent_mail: invalid receipt status")
@@ -277,11 +277,20 @@ def unacked_count() -> int:
                             (_now() - 1800,)).fetchone()[0]
 
 
-def sent_count(kind: str, seconds: float) -> int:
-    """Сколько заявок этого вида создано за последние seconds (предел ответов agent_reply)."""
+def sent_count(kind: str, seconds: float, peer: str | None = None) -> int:
+    """Сколько заявок этого вида создано за последние seconds (предел ответов agent_reply).
+    peer — только заявки одному этому адресату (служебный ответ: один на отправителя за окно)."""
+    sql, args = "SELECT count(*) FROM agent_mail WHERE direction='out' AND kind=? AND created_at > ?", [kind, _now() - seconds]
+    if peer is not None:
+        sql, args = sql + " AND peer=?", [*args, json.dumps([peer])]
     with health_db.get_conn(read_only=True) as conn:
-        return conn.execute("SELECT count(*) FROM agent_mail WHERE direction='out' AND kind=? AND created_at > ?",
-                            (kind, _now() - seconds)).fetchone()[0]
+        return conn.execute(sql, args).fetchone()[0]
+
+
+def publish_peers(peers) -> None:
+    """Кому health этого тенанта отвечает данными — файлом `answers_to` в каталоге моста.
+    Читается без открытия медицинской базы (просьба infra 12.12); `at` — время записи, не вечное «сейчас» (§18)."""
+    _atomic(mail_dir() / "answers_to", json.dumps({"answers_with_data": sorted(peers), "at": _now()}, ensure_ascii=False))
 
 
 def answered(message_id: str) -> bool:

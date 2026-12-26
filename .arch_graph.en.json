@@ -23,6 +23,7 @@
     "tasks_db"
   ],
   "agent_reports_db": [
+    "autosleep_analysis",
     "health_db"
   ],
   "agent_signals": [
@@ -158,6 +159,7 @@
     "_time_inject",
     "cbcr_lookup",
     "gp_agent",
+    "gp_context",
     "hai_core",
     "llm_client"
   ],
@@ -460,6 +462,8 @@
   ],
   "getting_started": [
     "_time_inject",
+    "agent_reports_db",
+    "autosleep_analysis",
     "brief_gate",
     "food_quarterly",
     "generate_constitutions",
@@ -479,6 +483,9 @@
   "gp_agent": [
     "_fmt_helpers",
     "_time_inject",
+    "agent_reports_db",
+    "autosleep_analysis",
+    "autosleep_payload",
     "beliefs",
     "brief_pipeline",
     "brief_state",
@@ -488,6 +495,7 @@
     "food_rule_review",
     "genome_context",
     "gp_context",
+    "hae_snapshot_policy",
     "hai_core",
     "hai_hypotheses",
     "health_ai",
@@ -497,6 +505,7 @@
     "lifestyle_agents",
     "llm_client",
     "location_signal",
+    "metrics_db",
     "notify",
     "patient_context",
     "promethease_context",
@@ -506,6 +515,8 @@
   "gp_context": [
     "_fmt_helpers",
     "_time_inject",
+    "assessment_scheduler",
+    "autosleep_payload",
     "belief_contract",
     "correlation_gate",
     "ecg_db",
@@ -713,6 +724,7 @@
   ],
   "import_apple_health": [
     "_time_inject",
+    "hae_snapshot_policy",
     "health_db",
     "infra_config"
   ],
@@ -803,7 +815,6 @@
     "health_db",
     "heldout_readiness",
     "i18n",
-    "import_apple_health",
     "import_medical_events",
     "import_watchdog",
     "import_withings",
@@ -841,6 +852,7 @@
     "security_sensors",
     "signal_family",
     "stderr_watch",
+    "tasks_db",
     "time_contract_sensor",
     "treatment_db",
     "triage_agent",
@@ -957,6 +969,7 @@
     "safety_net"
   ],
   "lifestyle_agents": [
+    "autosleep_payload",
     "consilium_roster",
     "genome_context",
     "gp_context",
@@ -981,7 +994,8 @@
     "hypothesis_semantic_check",
     "i18n",
     "llm_client",
-    "notify"
+    "notify",
+    "task_guard"
   ],
   "llm_admission": [
     "doc_translation",
@@ -1076,6 +1090,8 @@
   ],
   "metrics_db": [
     "_time_inject",
+    "autosleep_payload",
+    "hae_snapshot_policy",
     "health_db"
   ],
   "model_health_check": [
@@ -1405,7 +1421,8 @@
     "hypothesis_semantic_check",
     "i18n",
     "llm_client",
-    "notify"
+    "notify",
+    "task_guard"
   ],
   "symptom_intake": [
     "hai_core",

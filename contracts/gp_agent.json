@@ -9,7 +9,54 @@
     "run_experiment_checks",
     "run_specialists_and_save"
   ],
-  "depends_on": [],
+  "depends_on": [
+    {
+      "module": "autosleep_payload",
+      "uses": [
+        "format_report_estimates"
+      ],
+      "why": "Deterministic source-labelled facts after narrative generation"
+    },
+    {
+      "module": "metrics_db",
+      "uses": [
+        "get_autosleep_report_snapshot"
+      ],
+      "why": "Tenant-bound coherent AutoSleep read model",
+      "legacy": "Owner contract documented in contracts/health_db.json; metrics_db has no sidecar in public v0.2.7."
+    },
+    {
+      "module": "autosleep_analysis",
+      "uses": [
+        "request_text",
+        "extract_text",
+        "evidence_id"
+      ],
+      "why": "Use existing daily model call, extract sanitized sleep paragraph and bind it to evidence."
+    },
+    {
+      "module": "agent_reports_db",
+      "uses": [
+        "save_autosleep_analysis"
+      ],
+      "why": "Optional generated assessment persisted through record owner; failure does not stop main report.",
+      "legacy": "Owner contract in contracts/health_db.json."
+    }
+  ],
   "disposability": null,
-  "_note": "Мигрировано из словаря CONTRACTS (check_contracts.py) 2026-07-26, Э2. depends_on при миграции легаси НЕ заполнялся — заполняется при касании модуля. disposability=null: легаси вне периметра гейта dispgate, вердикт не выносился."
+  "_note": "Мигрировано из словаря CONTRACTS (check_contracts.py) 2026-07-26, Э2. depends_on при миграции легаси НЕ заполнялся — заполняется при касании модуля. disposability=null: легаси вне периметра гейта dispgate, вердикт не выносился.",
+  "autosleep_factual_footer": {
+    "date": "2026-11-17",
+    "owner": "gp_agent.generate_daily_report output rendering; data owned by metrics_db",
+    "contract": "Attach labelled AutoSleep deep/quality durations after normal narrative/gates, including no-agent-data branch. No model/prompt/clinical-rule changes; no added API calls. Capture before lifestyle evaluation and recheck snapshot ID after rendering; changed source/revision defers estimates explicitly. Optional storage failure preserves main report and logs type only with visible unavailability.",
+    "dependencies": [
+      "metrics_db.get_autosleep_report_snapshot",
+      "autosleep_payload.format_report_estimates"
+    ],
+    "oracle": "tests/integration/test_autosleep_report_data.py"
+  },
+  "autosleep_card_assessment_2026_11_22": {
+    "contract": "AutoSleep only: include dated HRV/RHR and same-source 7/30-day means/counts in main input. Ask for marked paragraph as part of one existing daily response. After existing sanitization, remove markers; store bounded paragraph only if basis still matches. Context fingerprint includes actual system/user/model. Missing markers, revisions or storage failure leave main report available and log fixed metadata/type. No added provider calls; prompt/output allocation changes and requires maintainer clinical review.",
+    "oracle": "tests/integration/test_autosleep_report_data.py"
+  }
 }

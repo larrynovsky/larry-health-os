@@ -422,6 +422,18 @@
     - health_db.py::_is_primary
     - health_db.py::_resolve_health_dir
   invariants:
+    - id: autosleep_direct_source
+      claim: "Прямые снимки AutoSleep через Shortcuts валидируются по зоне сна и длительности. День определяется местной датой пробуждения, пустая сессия не создаёт ночь, повтор не суммируется. Показатели качества/глубокого сна AutoSleep не выдаются за стадии Apple Watch. Запись и аудит атомарны. Добавлено 2026-11-15, проверка tests/integration/test_autosleep_direct.py."
+      status: holds
+      check:
+        file: tests/integration/test_autosleep_direct.py
+        present: ["def test_upsert_duplicate_and_no_fake_stages", "def test_transaction_rolls_back_snapshot_and_audit"]
+    - id: hae_snapshot_completeness
+      claim: "HAE-пакет за неполное окно не является итогом суток/ночи: hae_snapshot_policy сохраняет доступные предварительные значения, предпочитает подтверждённый календарный итог и не складывает перекрывающиеся пакеты. Отчёт не выводит недосып или низкую активность из предварительных данных. Контракт и регрессии добавлены 2026-11-12; 2026-11-19 проверено, что прямой сон AutoSleep не блокирует обновление активности."
+      status: holds
+      check:
+        file: tests/integration/test_hae_snapshots.py
+        present: ["def test_partial_after_full_and_restart", "def test_partial_first_then_complete", "def test_closed_day_activity_after_direct_sleep_reaches_report_reader", "def test_since_last_sync_default_keeps_multiple_provisional_packets"]
     - id: single_primary_write
       claim: "Запись в каноническую базу разрешена только на Studio; на прочих узлах коннект read-only. Override — только явный ALLOW_WRITE_NONPRIMARY."
       status: holds
@@ -1044,6 +1056,16 @@
     - integrity_tests.py::check_db_integrity
     - triage_agent.py::run_triage
   invariants:
+    - id: structural_guard_sensors
+      claim: "Ночной integrity каждого тенанта читает только его daily_metrics, tasks/task_guard_journal и system_config. Формулы вендора, помеченные в signal_family, судятся только после входного экзамена (решение владельца 05.12): доля исторических окон на недельной сетке со значимой связью (p < exam_alpha) не ниже exam_min_linked_share; не сдавшая пара — not_monitorable с числами без WARN, а если не судится ни одна — одна строка standing «монитор формулы вендора ничего не судит». Судимая пара даёт WARN при |Spearman r| недавнего окна ниже нижнего квантиля собственной истории; недостаточные данные записываются без WARN. За 7 дней guard_coverage считает unjudged по reason, долю транспортно-бюджетных пропусков среди модельных пар, полную ненастроенность и источники новых задач без журнала. Порог tasks.guard_unjudged_warn_share имеет seed 0.5, миграция сохраняет ручной. Результаты — sensor_results и warnings существующего integrity JSON; тексты задач не читаются. Оракулы: tests/unit/test_structural_guard_sensors.py."
+      status: holds
+      check:
+        file: integrity_tests.py
+        present: ["check_vendor_formula_drift", "check_task_guard_blindness", "sensor_results"]
+      limits:
+        - "Ослабление корреляции не доказывает смену формулы; окна перекрываются, частота ложных тревог на реальных рядах не валидирована. Это приглашение пересмотреть реестр, не автоматический допуск пары."
+        - "Экзамен снимает с суда пары со связью слабее значимости при 28 точках: их настоящее ослабление не ловится (при n=28 оно и так неотличимо от шума). Шумный эпизод в истории судимой пары опускает нижний квантиль, и разрыв с остаточной |r| выше него не даёт WARN — ограничение порога по квантилю, экзамен его не меняет. Замер 05.12: ни одна из пяти пар Oura экзамен не сдаёт."
+        - "Первая задача без открытых соседей законно не имеет журнала; датчик называет источник для проверки. Счётчики журнала и источников читаются последовательно, конкурентная запись может изменить картину до следующей ночи."
     - id: task_pair_guard_is_shadow
       claim: "При создании в task_agent (отчёт и вопросы памяти) и agent_reply (assistant_fact) сторож сравнивает кандидата со всеми открытыми задачами тенанта: lab_task_pairs прежде Jev. off отключает сверку; shadow и заглушка enforce ничего не блокируют. Отдельный task_guard_journal хранит ID пары, время, verdict/confidence/judge и безопасный код причины; поля адресации вопроса сохранены. Ошибка Jev даёт unjudged и суточный fault без сообщения пациенту; tasks.guard_breaker_failures последовательных транспортных ошибок размыкают пачку (breaker_open); успешный ответ Jev сбрасывает счётчик, seed 3, целое 1..20, общий бюджет даёт budget. Нет файла ключа — not_configured без fault, пустой файл — сбой. Det остаётся активен; пропущенные пары сохраняются и считаются по reason. Оракул: tests/unit/test_task_guard.py. Снимок не включает более поздние конкурентные записи; старый блокирующий судья работает прежде этого сторожа."
       status: holds
@@ -1390,6 +1412,12 @@
     - dashboard_db.py::_w
     - dashboard_db.py::_log_edit
   invariants:
+    - id: autosleep_dashboard_analysis
+      claim: "только при использовании прямого AutoSleep главная заменяет Oura-карточку сна на источник AutoSleep и сохранённый вывод того же ежедневного анализа; GET не вызывает модель. Изменившиеся сон/ВСР/история маркируют вывод как устаревший, ошибки и отсутствие анализа видимы."
+      status: holds
+      check:
+        file: tests/unit/test_getting_started.py
+        present: ["def test_autosleep_replaces_oura_setup_card_without_oura_token", "def test_home_shows_cached_analysis_and_escapes_html", "def test_newer_oura_source_retains_legacy_card"]
     - id: write_guard_primary_only
       claim: "Дашборд в режиме записи fail-fast на не-primary (raise на старте без ALLOW_WRITE_NONPRIMARY), защищая канон от split-brain через iCloud — 14 POST-эндпоинтов пишут прямым sqlite3 (census 2026-09-26; PUT/DELETE/PATCH=0). История цифры: 31 (Sprint 5/F-111) → 16 (снят experiments-эндпоинт, 2026-07-10, BL-EXP-1) → 15 (снята правка периодов со страницей /events) → 14 (снята правка консультаций со страницей /consultations; обе 2026-09-26)."
       status: holds
@@ -1536,6 +1564,18 @@
     - brief_cards.py::from_season_food
     - brief_cards.py::from_trail
   invariants:
+    - id: autosleep_reasoning
+      claim: "согласованные оценки AutoSleep передаются на вход ежедневной модели, MDT и контекста отчёта за период; REM подписывается как Apple Sleep Stages через AutoSleep. ВСР сравнивается только с личной историей того же источника. Медицинские формулировки следуют ограничениям ревью от 01.12.2026."
+      status: holds
+      check:
+        file: tests/integration/test_autosleep_report_data.py
+        present: ["def test_autosleep_inputs_reach_daily_model_before_answer", "def test_autosleep_inputs_reach_mdt_model_without_provider_calls", "def test_period_context_includes_dated_autosleep_evidence"]
+    - id: autosleep_factual_footer
+      claim: "Дополнение 2026-11-17: оценки качества/глубокого сна AutoSleep выводятся после нарратива как факты источника, не стадии Watch и не клиническое заключение. Модель, промпты, пороги и статистические колонки не меняются. При смене снимка или ошибке чтения отсутствие дополнения объясняется явно."
+      status: holds
+      check:
+        file: tests/integration/test_autosleep_report_data.py
+        present: ["def test_footer_reaches_actual_report_without_model_call", "def test_changed_snapshot_does_not_append_stale_values", "def test_unavailable_optional_storage_keeps_report"]
     - id: two_lanes_not_multiplicative
       claim: "Допуск — две независимые полосы (safety/routine), НЕ произведение relevance×novelty×importance (оно занулило бы низконовизненный safety-сигнал)."
       status: holds
@@ -3566,3 +3606,50 @@
       closes_when: "у проверки 254314 в protocol_fit_checks answered_at и answer_letter заполнены из живого письма ассистента, delivered_at заполнен, и текст в reason совпадает с его письмом"
       closes_when_by: claude
   last_reconciled: "2026-11-11"
+- id: lab_canon_units
+  title: "Словарь анализов: имена и единицы канона"
+  intent: >
+    Утверждено владельцем 2026-12-21 (нить big-pdf). Бланки приходят из разных стран и
+    лабораторий: одно измерение печатается под разными названиями и в разных шкалах, а
+    разные измерения — под похожими. Ряд показателя имеет смысл, только если в нём одно
+    измерение в одной шкале: иначе система видит ложные скачки и делает по ним выводы.
+    Поэтому имя, материал и размерность показателя решает словарь, а всё, чего словарь не
+    знает, ждёт человека в очереди, а не едет в канон как есть.
+  explanation: docs/explanation/lab_canon_units.md
+  code_anchors:
+    - lab_canon.py::normalize
+    - lab_canon.py::dimension_key
+    - lab_canon.py::to_conventional
+    - lab_canon.py::unit_convergence_gaps
+    - lab_promote.py::_unit_drift
+  invariants:
+    - id: one_series_one_scale
+      claim: "Значение и его референс едут в канон в шкале истории показателя одним правилом пересчёта (to_conventional / to_conventional_range); точка, чья единица не сходится с историей аналита и не пересчитывается, ждёт ревью в staging, остальные строки бланка едут. Граница: у показателя без истории судить нечем — первая точка едет как есть."
+      status: holds
+      verified_at: "2026-12-21"
+      verified_on: "studio"
+      check:
+        file: tests/unit/test_lab_promote.py
+        present: ["def test_unit_not_converging_with_history_waits_for_review"]
+    - id: unknown_name_waits
+      claim: "Кровяная строка, имя которой не сводится к известному аналиту, в канон не едет (unmapped-nonanalyte) и ждёт ревью; новое написание входит в словарь вместе с тестом, чтобы следующий бланк прошёл сам."
+      status: holds
+      verified_at: "2026-12-21"
+      verified_on: "studio"
+      check:
+        file: tests/unit/test_lab_billing_gate.py
+        present: ["def test_block_blood_nonanalyte", "def test_allow_known_blood_analyte"]
+    - id: similar_analytes_not_merged
+      claim: "Похожие, но разные измерения не сливаются ни именем, ни множителем: азот мочевины (BUN) ≠ мочевина, активный B12 ≠ общий B12, ЛПНП/ЛПВП и ТГ/ЛПВП ≠ ОХ/ЛПВП, доля ретикулоцитов ≠ их счёт. Граница: заверитель держит пересчётную часть (BUN, B12); именная — в tests/unit/test_lab_canon.py::test_english_panel_names_reach_canon."
+      status: holds
+      verified_at: "2026-12-21"
+      verified_on: "studio"
+      check:
+        file: tests/unit/test_lab_units_conventional.py
+        present: ["def test_vitamin_b12_pmol_becomes_pg_per_ml", "def test_bun_vldl_mmol_share_scale_with_history"]
+    - id: one_home_for_names_and_units_open
+      claim: "Имя показателя и пересчёт единицы решает только lab_canon; промоут, ночные датчики и отчёты зовут его функции и своих словарей или множителей не держат."
+      status: open
+      closes_when: "есть тест, который краснеет, если модуль вне lab_canon заводит свой словарь синонимов аналитов или множитель пересчёта единиц, и его негативный контроль исполнен"
+      closes_when_by: claude
+  last_reconciled: "2026-12-21"

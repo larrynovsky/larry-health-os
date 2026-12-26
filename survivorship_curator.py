@@ -227,18 +227,28 @@ def _execute_proposal(finding, decision):
         return None
 
 
-def _execute_task(finding, decision):
+def _execute_task(finding, decision, guard_batch=None):
     deadline_days = decision.get("task_deadline_days") or 14
     task_type = decision.get("task_type") or "action"
     content = i18n.t("survivorship.task.content", summary=decision.get("summary", ""),
                      reason=decision.get("rationale", ""))
     fingerprint = f"survivorship:{finding.get('type','x')}:{(decision.get('summary') or '')[:30]}"
+    import task_guard
+    try:
+        guard_verdicts = task_guard.audit_new_task(
+            {"source": "survivorship_curator", "type": task_type, "content": content[:1000]},
+            batch=guard_batch if guard_batch is not None else task_guard.start_batch())
+    except Exception:  # optional audit must never prevent saving the task
+        log.warning("task_guard: evaluation unavailable; curator task retained without pair audit")
+        task_guard.report_failure()
+        guard_verdicts = []
     try:
         return db.save_task(
             source="survivorship_curator",
             type_=task_type,
             content=content[:1000],
             priority="medium",
+            guard_verdicts=guard_verdicts,
         )
     except Exception as e:
         log.warning(f"save_task failed: {e}")
@@ -310,6 +320,9 @@ def run(max_per_run=DEFAULT_MAX_PER_RUN, dry_run=False):
     context = _build_short_context()
     counts = {"hypothesis": 0, "problem_proposal": 0, "task": 0, "note": 0, "skipped": 0}
     audit = []
+    import task_guard
+    # Одна пачка сторожа задач на весь цикл (contracts/task_guard.json D2/D6).
+    guard_batch = task_guard.start_batch()
     for f in findings:
         decision = _haiku_decide(f, context)
         if not decision:
@@ -331,7 +344,7 @@ def run(max_per_run=DEFAULT_MAX_PER_RUN, dry_run=False):
         elif action == "problem_proposal":
             result_id = _execute_proposal(f, decision)
         elif action == "task":
-            result_id = _execute_task(f, decision)
+            result_id = _execute_task(f, decision, guard_batch)
         elif action == "note":
             result_id = _execute_note(f, decision)
         else:

@@ -96,7 +96,10 @@ def _collect(since: date, until: date) -> list[Commit]:
     # и эвристика больше не нужна.
     fmt = "%x1e%H%x1f%ad%x1f%s%x1f%b%x1f"
     raw = subprocess.run(
-        ["git", "log", f"--since={since}", f"--until={until + timedelta(days=1)}",
+        # Дата без времени git дополняет ТЕКУЩИМ временем суток (approxidate): запуск в сб 22:00
+        # с «--since=2026-12-14» терял все коммиты понедельника до 22:00 — W51 (21.12) вышла
+        # пустой при четырёх коммитах 14.12. Полночь — явно.
+        ["git", "log", f"--since={since} 00:00", f"--until={until + timedelta(days=1)} 00:00",
          "--date=short", f"--format={fmt}", "--name-only"],
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout
@@ -446,6 +449,8 @@ def due(now: datetime, digest: dict | None, verd: dict[str, str | None], last_se
     week = digest["week"]
     if last_sent and last_sent >= week:
         return "done"
+    if digest.get("empty"):
+        return "done"   # тихая неделя: слать нечего, это не блок
     if digest.get("text") is None or digest.get("gate", {}).get("verdict") != "pass":
         return "blocked"
     if any(v == "blocked" for v in verd.values()):
@@ -455,6 +460,20 @@ def due(now: datetime, digest: dict | None, verd: dict[str, str | None], last_se
     if any(v is None for v in verd.values()):
         return "wait"
     return "send"
+
+
+def block_reason(digest: dict | None, verd: dict[str, str | None]) -> str:
+    """Класс причины для алерта оператору — та же очерёдность, что в due(). Текст отбит гейтом
+    генератора → вердикт-файлов нет НИ У КОГО (write_tenant_verdict ждёт текст), и прежняя
+    формулировка «missing verdicts=N» отправляла искать несуществующий вердикт (W48, 29.11)."""
+    if digest is None:
+        return "no digest file"
+    if digest.get("text") is None or (digest.get("gate") or {}).get("verdict") != "pass":
+        return f"generator gate blocked ({(digest.get('gate') or {}).get('kind') or 'unknown'})"
+    blocked = sorted(t for t, v in verd.items() if v == "blocked")
+    if blocked:
+        return f"tenant verdict blocked: {', '.join(blocked)}"
+    return f"missing verdicts={sum(v is None for v in verd.values())}"
 
 
 def alarm(decision: str, now: datetime, digest: dict | None, out_dir_exists: bool) -> bool:
@@ -535,6 +554,13 @@ def text_for(digest: dict, lang: str) -> str | None:
     return digest.get("text") if lang == "ru" else digest.get("text_" + lang)
 
 
+def _write(week: str, result: dict) -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = OUT_DIR / f"{week}.json.tmp"
+    tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, OUT_DIR / f"{week}.json")
+
+
 def build(week: str, *, dry_run: bool) -> dict:
     since, until = _week_bounds(week)
     commits = _collect(since, until)
@@ -544,8 +570,13 @@ def build(week: str, *, dry_run: bool) -> dict:
               "generated_at": get_now().isoformat(timespec="seconds"),
               "model": _model("sonnet"), "text": None, "gate": None}
     if not commits:
+        # Тихая неделя — честный итог, а не сбой: файл пишется с меткой empty, чтобы
+        # понедельничный датчик отличал «нечего слать» от «генератор не бежал» (21.12:
+        # без файла датчик падал, run_checks выходил с кодом 2 до пинга heartbeat).
         result["gate"] = asdict(GateVerdict("pass", "", []))
-        result["text"] = ""
+        result["empty"] = True
+        if not dry_run:
+            _write(week, result)
         return result
     lex = _lexicon()
     raw = _threads_as_text(threads)
@@ -579,10 +610,7 @@ def build(week: str, *, dry_run: bool) -> dict:
         result["text_en"], result["en_problems"] = _english(text, lex, raw)
     result["_rejected_preview"] = text if v.verdict == "blocked" and dry_run else None
     if not dry_run:
-        OUT_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = OUT_DIR / f"{week}.json.tmp"
-        tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, OUT_DIR / f"{week}.json")
+        _write(week, result)
         if v.verdict == "blocked":
             _alert_blocked(week, v)   # сразу, в сб 22:xx — не ждать воскресного тика бота
     return result

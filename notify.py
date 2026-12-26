@@ -6,9 +6,12 @@ Telegram = единая точка отказа: бот лёг / токен пр
 пропадает молча. Здесь: если Telegram-отправка не прошла, best-effort пинг
 healthchecks.io/fail с текстом → email (канал, не зависящий от Telegram).
 
-ВНИМАНИЕ: healthcheck_url — тот же, что у dead-man's switch run_checks. Пинг
-/fail пометит его down → придёт email; следующий чистый прогон 07:50 вернёт
-success. Конфляция осознанная: лучше «лишний» email, чем тихая потеря алерта.
+Резервный /fail идёт в СВОЮ проверку healthchecks — healthcheck_fallback_url (решение
+владельца 07.12). До 07.12 он бил в healthcheck_url dead-man'а run_checks: недоставленная
+понедельничная сводка 07.12 09:10 положила heartbeat в DOWN, и «Telegram не принял одно
+сообщение» выглядело как «система умерла». Пока файла healthcheck_fallback_url нет, /fail
+по-прежнему уходит в dead-man (лучше лишний email, чем тихая потеря алерта), и каждый такой
+случай пишется в журнал сбоев.
 
 notify(msg) / notify_operator(msg) — личное и требующее внимания, в Telegram;
 weekly(line) — сведения в понедельничную очередь; fault(tech, person_key=None) —
@@ -33,23 +36,52 @@ _SECRETS = secrets_dir()
 FALLBACK_TEXT_LIMIT = 1000
 
 
+def _telegram_refused(why: str, token: str) -> None:
+    """Отказ Telegram — в журнал сбоев, с кодом и описанием ответа (решение владельца 07.12).
+
+    До 07.12 отказ глотался молча: сводка 07.12 09:10 ушла резервом, а почему Telegram её не
+    принял, узнать было нечем. Токен вырезается из любого текста до записи (§19): ошибка curl
+    может процитировать адрес запроса, а в нём токен."""
+    if token:
+        why = why.replace(token, "<token>")
+    fault(f"notify.telegram: отказ — {' '.join(why.split())[:300]}", person_key=None)
+
+
 def _telegram(msg: str, secrets=None, reply_markup=None) -> bool:
     s = secrets or _SECRETS
     tok = s / "telegram_token"
     cid = s / "telegram_chat_id"
     if not (tok.exists() and cid.exists()):
         return False
+    token = ""
     try:
+        token = tok.read_text().strip()
         markup_args = (["--data-urlencode", f"reply_markup={reply_markup.to_json()}"]
                        if reply_markup is not None else [])
+        # Без --fail: на 4xx Telegram отвечает телом с description — его и надо записать.
+        # Код ответа — последней строкой (-w), отдельно от тела.
         r = subprocess.run(
-            ["curl", "-sS", "--fail", "-m", "15", "-X", "POST",
-             f"https://api.telegram.org/bot{tok.read_text().strip()}/sendMessage",
+            ["curl", "-sS", "-m", "15", "-X", "POST", "-w", "\n%{http_code}",
+             f"https://api.telegram.org/bot{token}/sendMessage",
              "-d", f"chat_id={cid.read_text().strip()}",
              "--data-urlencode", f"text={msg}"] + markup_args,
             capture_output=True, timeout=25)
         import json
-        receipt = json.loads(r.stdout) if r.returncode == 0 else {}
+        out = r.stdout or b""
+        if isinstance(out, str):          # вызывающий или подмена могли дать текст, а не байты
+            out = out.encode()
+        head, _, tail = out.rpartition(b"\n")
+        code, body = (tail.decode().strip(), head) if tail.strip().isdigit() else ("?", out)
+        if r.returncode != 0:
+            err = r.stderr or b""
+            err = err if isinstance(err, str) else err.decode(errors="replace")
+            _telegram_refused(f"curl rc={r.returncode}: {err}", token)
+            return False
+        try:
+            receipt = json.loads(body)
+        except ValueError:
+            _telegram_refused(f"HTTP {code}, ответ не JSON", token)
+            return False
         result = receipt.get("result") if isinstance(receipt, dict) else None
         ok = (receipt.get("ok") is True and isinstance(result, dict)
               and isinstance(result.get("message_id"), int)
@@ -57,15 +89,24 @@ def _telegram(msg: str, secrets=None, reply_markup=None) -> bool:
         if ok:
             import screen_trace       # «след экрана» для отчёта о сбое: ушло — отмечаем
             screen_trace.note(msg)
+        else:
+            desc = receipt.get("description", "без описания") if isinstance(receipt, dict) else "не объект"
+            _telegram_refused(f"HTTP {code}, {desc}", token)
         return ok
-    except Exception:  # silent-ok: любой сбой = Telegram недоступен → fallback решит notify()
+    except Exception as e:  # любой сбой = Telegram недоступен → fallback решит notify(); причина — в журнал
+        _telegram_refused(f"{type(e).__name__}: {e}", token)
         return False
 
 
 def _healthcheck_fail(msg: str, secrets=None) -> bool:
-    url = (secrets or _SECRETS) / "healthcheck_url"
+    s = secrets or _SECRETS
+    url = s / "healthcheck_fallback_url"
     if not url.exists():
-        return False
+        url = s / "healthcheck_url"
+        if not url.exists():
+            return False
+        fault("notify.fallback: /fail ушёл в проверку dead-man — healthcheck_fallback_url не настроен",
+              person_key=None)
     try:
         r = subprocess.run(
             ["curl", "-fsS", "-m", "10", "--data-raw", msg[:FALLBACK_TEXT_LIMIT],

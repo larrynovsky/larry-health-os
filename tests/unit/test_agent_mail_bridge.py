@@ -81,9 +81,35 @@ def test_отправитель_ставится_мостом_а_не_заявк
     assert not (bridge.root / "t1/out" / f"{RID}.json").exists()
 
 
+def test_агент_другого_хозяина_из_книги_законный_адресат(bridge):
+    """Решение владельца 12.12: кому можно — решает книга почтамта; мост стену хозяев второй раз не держит."""
+    put(bridge, "t1", RID, {"to": ["other"], "subject": "s", "body": "служебный ответ", "kind": "notice"})
+    bridge.run_once()
+    send = [c for c in calls(bridge) if c["argv"][0] == "send"]
+    assert len(send) == 1 and send[0]["argv"][send[0]["argv"].index("--from") + 1] == "me-h"   # отправитель — по каталогу
+    rec = json.loads((bridge.root / "t1/sent" / f"{RID}.json").read_text())
+    assert rec["statuses"] == {"other": "delivered"} and rec["refused"] is None
+
+
+def test_данные_агенту_другого_хозяина_только_по_слову_владельца(bridge):
+    """12.12: после снятия стены в мосту данные держала одна строка настройки agent_mail.assistant —
+    вписанный туда агент чужого хозяина получил бы всё. Теперь нужна запись data_to_foreign у тенанта."""
+    put(bridge, "t1", RID, {"to": ["other"], "subject": "s", "body": "сон 4:50", "kind": "state"})
+    put(bridge, "t1", "b" * 32, {"to": ["other"], "subject": "s", "body": "без вида"})
+    bridge.run_once()
+    assert not [c for c in calls(bridge) if c["argv"][0] == "send"], "данные ушли агенту другого хозяина"
+    for rid in (RID, "b" * 32):
+        assert json.loads((bridge.root / "t1/sent" / f"{rid}.json").read_text())["refused"] == "foreign_data"
+    doc = yaml.safe_load(bridge.TENANTS.read_text())
+    doc["tenants"]["t1"]["data_to_foreign"] = ["other"]              # слово владельца записано
+    bridge.TENANTS.write_text(yaml.safe_dump(doc))
+    put(bridge, "t1", "c" * 32, {"to": ["other"], "subject": "s", "body": "сон 4:50", "kind": "state"})
+    bridge.run_once()
+    assert json.loads((bridge.root / "t1/sent" / ("c" * 32 + ".json")).read_text())["statuses"] == {"other": "delivered"}
+
+
 @pytest.mark.parametrize("req,why", [
     ({"to": ["pa"], "from": "pa", "body": "x"}, "from_field"),
-    ({"to": ["other"], "body": "x"}, "foreign_owner"),
     ({"to": ["nobody"], "body": "x"}, "unknown_rcpt"),
     ({"to": ["pa"], "body": "x" * 8001}, "too_long"),
     ({"to": [], "body": "x"}, "bad_json"),

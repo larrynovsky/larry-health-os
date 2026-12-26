@@ -56,6 +56,14 @@
    "latency_sec": 0.0,
    "sec_per_token": 0.02106,
    "slack_sec": 0.9
+  },
+  "claude-opus-5-5": {
+   "date": "2026-11-29",
+   "calls": 16,
+   "reserve_tokens": 789,
+   "latency_sec": 1.11,
+   "sec_per_token": 0.01006,
+   "slack_sec": 1.5
   }
  }
 }

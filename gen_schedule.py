@@ -117,7 +117,13 @@ def _module_short(plist: dict) -> str:
     # ProgramArguments[0] — обычно python3.11; [1] — путь к .py
     for arg in pa:
         if isinstance(arg, str) and (arg.endswith(".py") or arg.endswith(".sh")):
-            return Path(arg).name
+            p = Path(arg)
+            if p.is_absolute() and REPO not in p.parents:     # скрипт вне репозитория (22.12 colima → ~/Projects/infra/vmdisks):
+                try:                                         # полный путь от дома, иначе карта называет несуществующий файл репо
+                    return "~/" + str(p.relative_to(Path.home()))
+                except ValueError:                           # вне дома — как было (золотые байты K5 сняты на /invented/…)
+                    return p.name
+            return p.name
     return Path(pa[0]).name
 
 

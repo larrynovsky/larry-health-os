@@ -245,10 +245,17 @@ def intake_jobs() -> list[tuple[str, Path]]:
     return select_intake_jobs(plists, Path(__file__).name)
 
 
-def process_once() -> int:
-    _state_path().touch(exist_ok=True)   # пульс §14: доказывает ЦИКЛ, а не процесс
+def _pulse() -> None:
+    """Пульс §14: доказывает ЦИКЛ, а не процесс. Зовётся каждым опросом и перед каждой страницей:
+    длинный бланк читается дольше порогов живости (5 и 10 минут), и без этого бот отвечал бы
+    «разбор на паузе», пока разбор идёт."""
+    _state_path().touch(exist_ok=True)
     import daemon_liveness                # пульс службы в контейнере (этап 2б); натив — no-op
     daemon_liveness.beat()
+
+
+def process_once() -> int:
+    _pulse()
     state = _load_state()
     if "watermark" not in state:
         # ПЕРВЫЙ запуск: отсекаем всё, что лежало до включения. Иначе вотчер уехал бы
@@ -345,7 +352,8 @@ def process_once() -> int:
                 log.info(f"[{tenant}] не лабораторная таблица ({lab}), пропуск: {f.name}")
                 continue
             log.info(f"[{tenant}] recognize {f.name} run={run_id}")
-            summary = lab_backfill.run_backfill(run_id, None, None, str(f), None, reraise=True)
+            summary = lab_backfill.run_backfill(run_id, None, None, str(f), None, reraise=True,
+                                                on_page=_pulse)
             rows = summary.get("rows", 0)
             wk.unlink(missing_ok=True)
             rt.unlink(missing_ok=True)

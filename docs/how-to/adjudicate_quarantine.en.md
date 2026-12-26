@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/adjudicate_quarantine.md sha256:a19e123e1b2b -->
+<!-- translation-of: docs/how-to/adjudicate_quarantine.md sha256:a89ad7625388 -->
 **English** · [Русский](adjudicate_quarantine.md)
 
 # How to release a pair from quarantine (issue a verdict)
@@ -113,3 +113,28 @@ CHECK.”
 - `docs/explanation/validation_gate.md` — why the gate exists and what its states mean
 - The repair thread and the owner's decisions are in the private part of the project
 - Stagnation sensor: `integrity_tests` warns if a pair stays pending past the deadline
+
+
+## Structural rejection and sensors (owner decision of 2026-11-21)
+
+For a relationship by definition, add the pair to `signal_family.yaml`:
+`part_whole_pairs` is only for component/subset relationships; sibling parts of
+a night and shared algorithms/sensors belong in `algorithmic_derived_pairs`.
+Redeclaration v14 is dated 2026-11-22; `quarantine_epoch: 7` stays unchanged.
+Registry versions do not revoke admitted/rejected verdicts of the current epoch.
+Old rejected rows remain audit history; new structural pairs are removed before
+pass-set membership and quarantine enqueueing.
+
+Five Oura pairs use YAML references in `vendor_formula_monitor.pairs` to the
+algorithmic registry. Nightly `check_vendor_formula_drift` uses completed days:
+28-day |Spearman r| is compared to the 5% quantile of preceding 28-day windows
+(up to 365 days, step 7, no overlap with the recent window). Each window requires
+at least 21 finite paired observations and variation in both series; at least
+12 historical windows are required. Method settings live in YAML; the numeric
+strength threshold is calculated separately for each pair. Insufficient data is
+recorded as `insufficient_data` in `sensor_results.vendor_formula`, without WARN.
+
+A weakened vendor-formula relationship warning asks for review of provenance and
+whether the pair remains structural. The sensor never edits the registry or
+verdicts. Behavior, missing data and window composition can also weaken the
+relationship. Live false-alert rates are unvalidated; overlapping windows are dependent.

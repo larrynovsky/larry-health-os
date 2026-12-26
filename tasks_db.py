@@ -375,7 +375,48 @@ def get_task(task_id: int) -> dict | None:
     return dict(row) if row else None
 
 
+
+def guard_coverage(*, conn, start: str, end: str) -> dict:
+    """Read-only guard snapshot for one tenant, inclusive UTC time bounds.
+
+    Caller owns the connection/transaction. Journal counts use evaluated_at;
+    naive journal timestamps are writer-host local (task_guard.get_now), while
+    explicit offsets are honored. tasks.created_at and query bounds are UTC.
+    writer coverage uses tasks.created_at and new_task_id (not open_task_id).
+    Sources are reported only when NONE of their new tasks has any journal row.
+    First tasks with no open peers can legitimately appear here: review, not proof
+    of a bypass. No task content/reason is read or returned. Storage errors propagate.
+    """
+    rows = conn.execute("""
+        SELECT judge, verdict, reason, count(*) AS n FROM task_guard_journal
+        WHERE (CASE WHEN substr(evaluated_at, 11) GLOB '*[+-]*' OR substr(evaluated_at, -1) = 'Z'
+                    THEN julianday(evaluated_at)
+                    ELSE julianday(evaluated_at, 'utc') END)
+              BETWEEN julianday(?) AND julianday(?)
+        GROUP BY judge, verdict, reason
+    """, (start, end)).fetchall()
+    total = sum(r[3] for r in rows)
+    unjudged = {}
+    for _, verdict, reason, n in rows:
+        if verdict == 'unjudged':
+            unjudged[reason] = unjudged.get(reason, 0) + n
+    model_pairs = sum(r[3] for r in rows if r[0] == 'jev')
+    unavailable = sum(r[3] for r in rows if r[0] == 'jev' and r[1] == 'unjudged'
+                      and r[2] in {'breaker_open', 'budget', 'http_error', 'provider_unavailable'})
+    sources = conn.execute("""
+        SELECT t.source, count(*) AS n,
+               sum(EXISTS(SELECT 1 FROM task_guard_journal j WHERE j.new_task_id=t.id)) AS audited
+        FROM tasks t WHERE julianday(t.created_at) BETWEEN julianday(?) AND julianday(?)
+        GROUP BY t.source ORDER BY t.source
+    """, (start, end)).fetchall()
+    return {"pairs": total, "model_pairs": model_pairs, "unjudged": unjudged,
+            "unjudged_share_by_reason": {k: n / total for k, n in unjudged.items()},
+            "model_unjudged_share": unavailable / model_pairs if model_pairs else None,
+            "new_tasks": sum(r[1] for r in sources),
+            "sources_without_journal": [r[0] for r in sources if not r[2]]}
+
 # health_db — В КОНЦЕ модуля (BL-TEST-COLLECT-ALONE-1, 2026-09-24): он ре-экспортирует функции
 # этого модуля, и импорт наверху давал цикл, если модуль импортировали первым (28 из 29 доменных
 # модулей). Имя _hdb нужно только внутри функций — к их вызову health_db уже загружен.
 import health_db as _hdb  # noqa: E402
+

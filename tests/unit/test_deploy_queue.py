@@ -54,3 +54,34 @@ def test_second_waiter_leaves_first_gets_the_lock(tmp_path):
 def test_free_lock_goes_straight_through(tmp_path):
     r = subprocess.run(["bash", str(SCRIPT)], env=_env(tmp_path), timeout=10)
     assert r.returncode == 0 and not (tmp_path / "lock").exists()
+
+
+def test_waits_for_nightly_suite_before_taking_the_lock(tmp_path):
+    """night_repair 63c4c66b (25.11): деплой, пришедший во время ночного прогона в контейнере,
+    ждёт его конца ДО замка — замок в это время свободен для очереди, а compose up не убивает
+    прогон. Проба подменена файлом-флагом; уберите ожидание — замок появится, пока флаг есть."""
+    flag = tmp_path / "suite"
+    flag.write_text("1")
+    env = dict(_env(tmp_path), HEALTH_DEPLOY_SUITE_PROBE=f"test -e {flag}",
+               HEALTH_DEPLOY_SUITE_POLL_S="1")
+    proc = subprocess.Popen(["bash", str(SCRIPT)], env=env)
+    try:
+        time.sleep(2.5)
+        assert proc.poll() is None, "пока идёт прогон, деплой обязан ждать"
+        assert not (tmp_path / "lock").exists(), "ждать надо ДО замка, иначе встаёт очередь"
+        flag.unlink()
+        assert proc.wait(timeout=15) == 0
+        log = _log(tmp_path)
+        assert "идёт ночной прогон тестов" in log and "прогон тестов закончился" in log
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_suite_wait_has_a_ceiling(tmp_path):
+    flag = tmp_path / "suite"
+    flag.write_text("1")
+    env = dict(_env(tmp_path), HEALTH_DEPLOY_SUITE_PROBE=f"test -e {flag}",
+               HEALTH_DEPLOY_SUITE_POLL_S="1", HEALTH_DEPLOY_SUITE_WAIT_S="2")
+    r = subprocess.run(["bash", str(SCRIPT)], env=env, timeout=20)
+    assert r.returncode == 0 and "деплою поверх" in _log(tmp_path)

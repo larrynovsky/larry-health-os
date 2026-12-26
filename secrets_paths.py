@@ -345,6 +345,7 @@ SECRET_SCOPE: dict[str, str] = {
     "deepseek_key": "owner",
     "aqicn_token": "owner",         # общий погодный источник, не персональный
     "healthcheck_url": "owner",     # dead-man боевого монитора
+    "healthcheck_fallback_url": "owner",  # 07.12: резервный /fail notify — своя проверка, не dead-man
     "sync_token": "owner",          # bot → Studio FastAPI
     # Почтовый канал (13–14.09, BL-STALLED-THREADS-1). `notify._email_settings`
     # читает их из `owner_secrets_dir()`: письмо шлёт СИСТЕМА владельцу, ящика у

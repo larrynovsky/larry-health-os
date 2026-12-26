@@ -64,6 +64,12 @@ PART_WHOLE_PAIRS = {frozenset(p) for p in (_d.get("part_whole_pairs") or [])}
 ALGO_DERIVED_PAIRS = {frozenset(p) for p in (_d.get("algorithmic_derived_pairs") or [])}
 STRUCTURAL_PAIRS = PART_WHOLE_PAIRS | ALGO_DERIVED_PAIRS
 
+# Subset tagged by provenance; changing the empirical monitor never changes admission.
+VENDOR_FORMULA_MONITOR = dict(_d.get("vendor_formula_monitor") or {})
+VENDOR_FORMULA_PAIRS = {frozenset(p) for p in VENDOR_FORMULA_MONITOR.get("pairs", [])}
+if not VENDOR_FORMULA_PAIRS <= ALGO_DERIVED_PAIRS:
+    raise ValueError("vendor formula pairs must belong to algorithmic_derived_pairs")
+
 # Gate 2 «Period Profile» порог (ВКЛЮЧЁН как блок 2026-08-08): двухкомпонентный величина+знак.
 # Отсутствие блока в YAML → 0.0/0.0 = гейт выключен (backward-compat старого снимка): медиана≥0 и
 # доля_знака≥0 истинны всегда, _g2_fail никогда → gate_pass как до включения.

@@ -62,3 +62,26 @@ def test_duplicate_trace_is_not_judged_as_delivered_task(db, sensor):
     db.execute("UPDATE tasks SET status='open'")
     ws = warns()
     assert ws and "Magnesium" in ws[0][1], ws
+
+
+def test_held_hypothesis_is_warned_not_failed(db, sensor):
+    """25.11 (night_repair 6145d168): гипотеза, чей финальный вариант судья пометил
+    absence_claims_blocked, человеку не ушла — датчик называет её задержанной (WARN),
+    а не ложью в доставленном (FAIL). Без пометки тот же текст — FAIL, как и было."""
+    import json
+    import integrity_tests as it
+    today, _ = sensor
+    lie = {"one_line_statement": "Магний не сдавался ни разу — сдать магний.",
+           "absence_claims_blocked": [{"test": "Magnesium", "last_date": "x"}]}
+    db.execute("INSERT INTO hypotheses_cbcr (memory_id, payload, generated_at, generated_by) "
+               "VALUES (1, ?, ?, 'survivorship_curator')",
+               (json.dumps(lie, ensure_ascii=False), today.isoformat()))
+    f0, w0 = len(it._failures), len(it._warnings)
+    it.check_reco_repeats_fresh_lab()
+    assert not [f for f in it._failures[f0:] if "отсутствие" in f[0]]
+    assert any("задержана" in w[0] for w in it._warnings[w0:])
+    del lie["absence_claims_blocked"]
+    db.execute("UPDATE hypotheses_cbcr SET payload=?", (json.dumps(lie, ensure_ascii=False),))
+    f0 = len(it._failures)
+    it.check_reco_repeats_fresh_lab()
+    assert [f for f in it._failures[f0:] if "отсутствие" in f[0]], "без пометки ложь обязана краснеть"

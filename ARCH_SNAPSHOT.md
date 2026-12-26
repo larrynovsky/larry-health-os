@@ -2,7 +2,7 @@
 
 # ARCH_SNAPSHOT — Larry Health OS
 
-**Версия:** 15.483 | **Дата:** 2026-11-22
+**Версия:** 15.514 | **Дата:** 2026-12-25
 
 <!-- AUTO-READABLE ARCHITECTURE INDEX. Строку выше пишет doc_agent на post-commit
      (переехала из BLUEPRINT.md 2026-08-03, файл удалён) — руками не править. -->
@@ -166,60 +166,60 @@ intelligence layer между сырыми биометрическими дан
 
 | Label | Расписание | Модуль |
 |---|---|---|
-| `com.larry.health.agent-mail-bridge` | каждые 1мин | `agent_mail_bridge.py` |
-| `com.larry.health.assessment-scheduler.partner` | 03:30 | `assessment_scheduler.py` |
-| `com.larry.health.assessment-scheduler` | 03:30 | `assessment_scheduler.py` |
-| `com.larry.health.backup` | 03:00 | `backup_studio.sh` |
-| `com.larry.health.bot.partner` | KeepAlive | `telegram_bot.py` |
-| `com.larry.health.bot` | KeepAlive | `telegram_bot.py` |
-| `com.larry.health.calendar-sync.partner` | *:05 | `google_calendar_fetcher.py` |
-| `com.larry.health.calendar-sync` | *:05 | `google_calendar_fetcher.py` |
-| `com.larry.health.code-watcher` | KeepAlive | `watch_and_test.sh` |
-| `com.larry.health.colima` | RunAtLoad | `sh` |
+| `com.larry.health.agent-mail-bridge` | каждые 1мин | `~/health_scripts/scripts/agent_mail_bridge.py` |
+| `com.larry.health.assessment-scheduler.partner` | 03:30 | `~/health_scripts/assessment_scheduler.py` |
+| `com.larry.health.assessment-scheduler` | 03:30 | `~/health_scripts/assessment_scheduler.py` |
+| `com.larry.health.backup` | 03:00 | `~/health_scripts/backup_studio.sh` |
+| `com.larry.health.bot.partner` | KeepAlive | `~/health_scripts/telegram_bot.py` |
+| `com.larry.health.bot` | KeepAlive | `~/health_scripts/telegram_bot.py` |
+| `com.larry.health.calendar-sync.partner` | *:05 | `~/health_scripts/google_calendar_fetcher.py` |
+| `com.larry.health.calendar-sync` | *:05 | `~/health_scripts/google_calendar_fetcher.py` |
+| `com.larry.health.code-watcher` | KeepAlive | `~/health_scripts/watch_and_test.sh` |
+| `com.larry.health.colima` | RunAtLoad | `~/Projects/infra/vmdisks/colima_start_wait.sh` |
 | `com.larry.health.consilium.partner` | 1-го 04:00 | `bash` |
 | `com.larry.health.consilium` | 1-го 04:00 | `bash` |
 | `com.larry.health.constitutions.partner` | Вс 05:30 | `bash` |
 | `com.larry.health.constitutions` | Вс 05:30 | `bash` |
-| `com.larry.health.dashboard.partner` | KeepAlive | `dashboard.py` |
-| `com.larry.health.dashboard` | KeepAlive | `dashboard.py` |
-| `com.larry.health.import-poll` | каждые 5мин | `import_all.py` |
-| `com.larry.health.import-watchdog` | каждые 2ч | `import_watchdog.py` |
-| `com.larry.health.integrity-check.partner` | 07:50 | `run_checks.sh` |
-| `com.larry.health.integrity-check` | 07:50 | `run_checks.sh` |
-| `com.larry.health.lab-intake.partner` | KeepAlive | `lab_intake_watcher.py` |
-| `com.larry.health.lab-intake` | KeepAlive | `lab_intake_watcher.py` |
-| `com.larry.health.literature-read.partner` | 04:30 | `run_literature_pipeline.sh` |
-| `com.larry.health.literature-read` | 04:30 | `run_literature_pipeline.sh` |
-| `com.larry.health.literature-search.partner` | Вс 04:00 | `pubmed_searcher.py` |
-| `com.larry.health.literature-search` | Вс 04:00 | `pubmed_searcher.py` |
-| `com.larry.health.logrotate` | каждые 30мин | `log_rotate.py` |
+| `com.larry.health.dashboard.partner` | KeepAlive | `~/health_scripts/dashboard.py` |
+| `com.larry.health.dashboard` | KeepAlive | `~/health_scripts/dashboard.py` |
+| `com.larry.health.import-poll` | каждые 5мин | `~/health_scripts/import_all.py` |
+| `com.larry.health.import-watchdog` | каждые 2ч | `~/health_scripts/import_watchdog.py` |
+| `com.larry.health.integrity-check.partner` | 07:50 | `~/health_scripts/run_checks.sh` |
+| `com.larry.health.integrity-check` | 07:50 | `~/health_scripts/run_checks.sh` |
+| `com.larry.health.lab-intake.partner` | KeepAlive | `~/health_scripts/lab_intake_watcher.py` |
+| `com.larry.health.lab-intake` | KeepAlive | `~/health_scripts/lab_intake_watcher.py` |
+| `com.larry.health.literature-read.partner` | 04:30 | `~/health_scripts/scripts/run_literature_pipeline.sh` |
+| `com.larry.health.literature-read` | 04:30 | `~/health_scripts/scripts/run_literature_pipeline.sh` |
+| `com.larry.health.literature-search.partner` | Вс 04:00 | `~/health_scripts/pubmed_searcher.py` |
+| `com.larry.health.literature-search` | Вс 04:00 | `~/health_scripts/pubmed_searcher.py` |
+| `com.larry.health.logrotate` | каждые 30мин | `~/health_scripts/log_rotate.py` |
 | `com.larry.health.longitudinal.partner` | Вс 03:00 | `bash` |
 | `com.larry.health.longitudinal` | Вс 03:00 | `bash` |
-| `com.larry.health.machine-check` | 07:40 | `machine_check.sh` |
+| `com.larry.health.machine-check` | 07:40 | `~/health_scripts/scripts/machine_check.sh` |
 | `com.larry.health.multitenant-env` | RunAtLoad | `launchctl` |
-| `com.larry.health.night-cycle` | 08:00 | `night_cycle.py` |
-| `com.larry.health.night-repair` | 08:40 | `night_repair.py` |
+| `com.larry.health.night-cycle` | 08:00 | `~/health_scripts/night_cycle.py` |
+| `com.larry.health.night-repair` | 08:40 | `~/health_scripts/night_repair.py` |
 | `com.larry.health.oura-import.partner` | 08:00; 11:00; 14:00; 17:00; 20:00 | `bash` |
 | `com.larry.health.oura-import` | 08:00; 11:00; 14:00; 17:00; 20:00 | `bash` |
-| `com.larry.health.owner-nag` | 08:00; 11:00; 14:00; 17:00; 20:00 | `owner_nag.py` |
-| `com.larry.health.owner-weekly` | Пн 09:10 | `owner_weekly.py` |
-| `com.larry.health.pgs-discovery` | 5-го 03:00 | `pgs_discovery.py` |
-| `com.larry.health.pilot-shadow` | каждые 1ч | `pilot_shadow.py` |
-| `com.larry.health.pipaudit` | Пн 03:30 | `pip_audit_check.py` |
-| `com.larry.health.probes` | Пн 06:20 | `run_probes.sh` |
+| `com.larry.health.owner-nag` | 08:00; 11:00; 14:00; 17:00; 20:00 | `~/health_scripts/owner_nag.py` |
+| `com.larry.health.owner-weekly` | Пн 09:10 | `~/health_scripts/owner_weekly.py` |
+| `com.larry.health.pgs-discovery` | 5-го 03:00 | `~/health_scripts/pgs_discovery.py` |
+| `com.larry.health.pilot-shadow` | каждые 1ч | `~/health_scripts/pilot_shadow.py` |
+| `com.larry.health.pipaudit` | Пн 03:30 | `~/health_scripts/scripts/pip_audit_check.py` |
+| `com.larry.health.probes` | Пн 06:20 | `~/health_scripts/scripts/run_probes.sh` |
 | `com.larry.health.profile-reconciler.partner` | 06:00 | `bash` |
 | `com.larry.health.profile-reconciler` | 06:00 | `bash` |
-| `com.larry.health.reminders-sync.partner` | каждые 3ч | `reminders_sync.py` |
-| `com.larry.health.reminders-sync` | каждые 3ч | `reminders_sync.py` |
-| `com.larry.health.survivorship.partner` | Пн 03:30 | `run_survivorship_pipeline.sh` |
-| `com.larry.health.survivorship` | Пн 03:30 | `run_survivorship_pipeline.sh` |
-| `com.larry.health.test-api-report` | 1-го 09:30 | `monthly_api_report.py` |
-| `com.larry.health.test-suite` | 00:00 | `run_full_test_suite.sh` |
-| `com.larry.health.triage` | 08:00 | `triage_agent.py` |
-| `com.larry.health.uncommitted-watchdog` | каждые 1ч | `uncommitted_watchdog.py` |
-| `com.larry.health.watcher` | KeepAlive | `watch_and_import.sh` |
-| `com.larry.health.weekly-digest` | Сб 22:00 | `weekly_digest.py` |
-| `com.larry.health.wellally-check` | Пн 10:00 | `check_wellally_updates.py` |
+| `com.larry.health.reminders-sync.partner` | каждые 3ч | `~/health_scripts/reminders_sync.py` |
+| `com.larry.health.reminders-sync` | каждые 3ч | `~/health_scripts/reminders_sync.py` |
+| `com.larry.health.survivorship.partner` | Пн 03:30 | `~/health_scripts/scripts/run_survivorship_pipeline.sh` |
+| `com.larry.health.survivorship` | Пн 03:30 | `~/health_scripts/scripts/run_survivorship_pipeline.sh` |
+| `com.larry.health.test-api-report` | 1-го 09:30 | `~/health_scripts/monthly_api_report.py` |
+| `com.larry.health.test-suite` | 00:00 | `~/health_scripts/run_full_test_suite.sh` |
+| `com.larry.health.triage` | 08:00 | `~/health_scripts/triage_agent.py` |
+| `com.larry.health.uncommitted-watchdog` | каждые 1ч | `~/health_scripts/scripts/uncommitted_watchdog.py` |
+| `com.larry.health.watcher` | KeepAlive | `~/health_scripts/watch_and_import.sh` |
+| `com.larry.health.weekly-digest` | Сб 22:00 | `~/health_scripts/weekly_digest.py` |
+| `com.larry.health.wellally-check` | Пн 10:00 | `~/health_scripts/check_wellally_updates.py` |
 | `com.larry.health.withings-import` | 09:10; 21:10 | `bash` |
 
 <!-- GEN:SCHEDULE:END -->
@@ -344,7 +344,7 @@ checkins_fts       -- виртуальная FTS5 таблица для полн
 <!-- GEN:MODULE_REGISTRY:START -->
 
 ## МОДУЛЬНЫЙ РЕЕСТР
-<!-- Авто-генерировано gen_blueprint.py 2026-11-22 -->
+<!-- Авто-генерировано gen_blueprint.py 2026-12-25 -->
 
 ### СЛОЙ ДАННЫХ
 ```
@@ -371,8 +371,10 @@ health_db.py  # SQLite-слой для health системы.
 
 agent_reports_db.py  # agent_reports_db.py — доменный модуль agent_reports. Вынесен из health_db.py (По
   save_agent_report(agent_type, agent_name, date_str, has_findings) — Сохраняет отчёт агента.
-  get_agent_report(agent_name, date_str, n) — Последние N отчётов агента.
+  get_agent_report(agent_name, date_str, n) — Последние N отчётов агента; повторы одной даты — новые created_at
   get_reports_with_findings(date_from, agent_type) — Отчёты с находками за период — для сборки итогового отчёта. СВЕЖИ
+  save_autosleep_analysis(day, fingerprint, text) — Immutable generated assessment, not a delivery receipt; idempoten
+  get_autosleep_analysis(conn) — Read latest generated assessment in the supplied tenant snapshot;
 
 alerts_db.py  # alerts_db.py — доменный модуль alerts. Вынесен из health_db.py (Поток C, strangl
   save_alert(type_, message, severity, source) — SX-1.8: insert into alerts. Возвращает id.
@@ -542,11 +544,19 @@ metrics_db.py  # metrics_db.py — доменный модуль metrics. Вын
   get_stats(days, end) — Агрегированная статистика за период.
   get_metric_percentiles(baseline_days) — Возвращает перцентильный ранг вчерашних ключевых метрик
   upsert_metrics_from_json(day_str, data, source) — W5K-B (2026-05-14): per-source ownership.
+  upsert_autosleep_session(payload) — Own the direct-source mutation and its audit in one SQLite transa
+  get_autosleep_report_snapshot(day_str) — Read a coherent estimate snapshot only for the currently selected
+  class AutoSleepSourceStatus
+  get_autosleep_source_status(conn) — Read-only dashboard status from this tenant connection; no secret
+  get_autosleep_analysis_basis(day) — One SQL snapshot of bounded AutoSleep history and dated previous-
   build_context(target) — Собирает компактный контекст (~2000 токенов) для генерации отчёта
   temp_missing_runs(has_temp_by_night) — Чистая. Ночи СО СНОМ по возрастанию даты: True — градусы температ
   metric_columns(conn) — Колонки daily_metrics, которые являются показателями (всё, кроме 
   render_all_metrics(days, end) — Блок «все собранные показатели» для любого врачебного контекста.
   data_sources(days, end) — Источники, от которых за окно реально пришли данные (по колонкам-
+  safe_estimates(item)
+  hrv_observation(row)
+  bounded(value, numeric)
 
 periods_db.py  # periods_db.py — доменный модуль periods. Вынесен из health_db.py (Поток C, stran
   historical_periods(exclude_types, include_deleted) — All periods (past + current + future), default excludes soft-dele
@@ -615,6 +625,7 @@ tasks_db.py  # tasks_db.py — доменный модуль tasks. Вынесе
   get_unanswered_bot_tasks(sent_before) — Открытые анкеты и вопросы, отправленные в бот раньше sent_before 
   mark_followup_sent(task_ids) — Одна follow-up доставка: просьба ассистенту для вопросов/анкет,
   get_task(task_id) — Одна задача по id (07.11: закрытие дела по письму ассистента).
+  guard_coverage() — Read-only guard snapshot for one tenant, inclusive UTC time bound
 
 treatment_db.py  # treatment_db.py — доменный модуль treatment. Вынесен из health_db.py (Поток C, s
   get_medications(confirmation, include_proposed) — Список режимов лечения. По умолчанию только канонические (гейт пр
@@ -859,10 +870,7 @@ import_apple_health.py  # Health Auto Export JSON importer.
   aggregate_metric_by_day(metric_name, entries, daily) — Aggregate metric entries into daily buckets.
   process_hae_json(filepath) — Parse a Health Auto Export JSON file.
   parse_hae_workouts(payload) — data.workouts пакета HAE → строки для workouts_db.upsert_workout 
-  hae_rest_dir() — Каталог провенанса пакетов HAE, принятых по REST (/hae/ingest), —
-  hae_packet_ts(name) — Время приёма пакета (UTC) из имени файла HealthAutoExport-REST-YY
-  workouts_automation_state(workout_pkts, metric_pkts, oura_ends) — Чистая функция. workout_pkts/metric_pkts — времена пакетов (UTC, 
-  save_daily_summaries(daily, mode) — Save daily summaries to HEALTH_DATA/YYYY-MM-DD.json.
+  save_daily_summaries(daily, mode) — Serialize the JSON→SQLite commit path across ingest/dashboard/CLI
   import_historical() — Import the historical JSON export.
   import_daily_new_automation(archive) — Import new daily JSON files from HAE New Automation folder.
   print_summary() — Print recent daily summaries to verify import.
@@ -934,9 +942,7 @@ integrity_tests.py  # integrity_tests.py — проверка целостнос
   check(label, fn, critical, repo_only) — repo_only (docker-install, этап 6): предмет проверки — РЕПОЗИТОРИ
   warn(label, detail)
   fail_(label, detail) — Прямой FAIL без обёртки в check().
-  check_data_freshness()
   check_db_integrity() — PRAGMA integrity_check per-tenant — B-tree corruption и out-of-or
-  check_data_window()
   check_steps_visible_via_get_day() — Консистентность шагов: если steps есть в flat daily_metrics.steps
   check_core_metrics()
   check_stats_non_empty()
@@ -965,6 +971,7 @@ integrity_tests.py  # integrity_tests.py — проверка целостнос
   check_lab_freshness() — Анализы не старше LAB_ALERT_DAYS (9 мес = тревога, 6 мес = предуп
   check_lab_canon_health() — Канон lab_results: нет физиологически невозможных значений.
   promotion_backlog(canon_rows, staging_rows, today_) — Чистая логика датчика затора: сколько строк ждут промоута и сколь
+  split_backlog(canon_rows, kept, blocked, conflicts) — Чистая: что из ждущего канона — затор, что придержал гейт, что сп
   check_promotion_backlog_stale() — Труба распознавания не должна забиваться на ВЫХОДЕ молча.
   disjoint_reference_ranges(rows) — Чистая: ключи (имя, единица, материал), под которыми лежат НЕПЕРЕ
   check_loinc_decisions_possible() — Записанное решение не смеет ссылаться на код, невозможный для это
@@ -1074,6 +1081,8 @@ integrity_tests.py  # integrity_tests.py — проверка целостнос
   check_sleep_stage_provenance(auto_repair) — Фальшивые стадии сна не должны существовать — а если появились, ч
   check_sleep_device_mixing() — Сон от одного прибора, ВСР от другого — в одной строке веры. Ратч
   check_quarantine_stuck(conn) — Карантин без вердикта дольше QUARANTINE_STUCK_DAYS — затор, а не 
+  check_vendor_formula_drift(conn, today) — Vendor-tagged pairs: recent |Spearman r| below their historical l
+  check_task_guard_blindness(conn, now) — Seven-day shadow coverage for this tenant; only counts/reasons/so
   check_mc_gap(artifact) — MC-зазор: любой прошедший BY-вердикт лёг в ±2·MCSE от своей линии
   check_passset_flicker(artifact) — Мерцание pass-set: членство прошедших пар изменилось между двумя 
   check_passset_history_depth(artifact) — История снимков короче календаря → её подчистили или файл пересоз
@@ -1083,7 +1092,6 @@ integrity_tests.py  # integrity_tests.py — проверка целостнос
   check_gp_schedule() — GP monthly ≤35д.
   check_review_dates() — Проблемы и протоколы с просроченным review_date.
   check_temperature_arrives() — Сон за ночь пришёл, а градусов температуры нет (решение владельца
-  check_hae_workouts_automation() — Автоматизация HAE «Workouts» жива (решение владельца 12.11, нить 
   check_periods_expiry() — Клинические периоды: фазы watchful_waiting с истёкшей датой без n
   treatment_date_disagreements(periods, problems, tol_days) — ЧИСТАЯ функция (тестируема без БД). periods: dict(name,type,start
   medication_fact_findings(meds, periods, statuses, today) — ЧИСТАЯ функция. meds — подтверждённые строки medications (id,name
@@ -1143,7 +1151,7 @@ integrity_tests.py  # integrity_tests.py — проверка целостнос
   check_consilium_freshness() — monthly_consilium пишет agent_report('monthly_consilium'). Молчан
   scan_calendar_staleness(db_paths, current_path, error_age_h) — Чистая/тестируемая: находки про кэш календаря по тенантам.
   check_calendar_freshness() — calendar_cache.json кормит GP-контекст; fetcher hourly. Молчание 
-  check_tenant_biometrics_freshness() — Биометрия свежа У КАЖДОГО тенанта, а не только у владельца.
+  check_tenant_oura_sync() — Синхронизация Oura у каждого тенанта (решение владельца 06.12; §1
   check_producer_registry() — context_gate_orphan: каждый scheduled-производитель покрыт датчик
   check_lab_intake_pulse() — §14 для вотчера входа: доказываем, что ЦИКЛ крутится, а не что пр
   blind_spot_ages(candidates, seen, decided, watermark) — Чистое ядро датчика слепоты: (имя, mtime) → возрасты застрявших, 
@@ -1168,6 +1176,8 @@ integrity_tests.py  # integrity_tests.py — проверка целостнос
   check_lab_class_verdicts_complete() — Каждый класс, который РЕАЛЬНО есть в данных, имеет вердикт челове
   check_machine_judge_alive(host_logs, now) — Проверки машины Studio дошли до владельца: квитанция машинного пр
   epoch_of(ts)
+  rank(end)
+  strength(end)
 
 check_contracts.py  # check_contracts.py — проверка целостности межмодульных связей.
   check(label, condition, detail)
@@ -1202,21 +1212,21 @@ telegram_bot.py  # telegram_bot.py — thin entry-point для launchd plist com
 ## ГРАФ ЗАВИСИМОСТЕЙ
 
 ```
-integrity_tests              → _time_inject, agent_mail, agent_reports_db, agent_signals, assessment_importer, assessment_scheduler, belief_contract, bug_outbox, cbcr_lookup, clinical_kb, config_db, correlation_gate, cpic_reference_db, daemon_liveness, db_regression, diagnosis_guard, doc_translation, ecg_db, finding_identity, generate_constitutions, genome_db, git_facts, google_calendar_fetcher, gp_context, hae_checker, hai_core, health_db, heldout_readiness, i18n, import_apple_health, import_medical_events, import_watchdog, import_withings, infra_config, intent_registry, lab_canon, lab_intake_watcher, lab_oracles, lab_promote, labs_db, llm_client, log_rotate, loinc_match, memory_facts_db, metrics_db, morning_test_summary, norm_documents, owner_weekly, parked_decisions, pgs_discovery, pgs_reference, pii_census, plist_env_liveness, producer_registry, profile_reconciler, proposals_db, protocol_fit, protocol_outcomes, protocols_db, pubmed_client, quarantine_db, region_pack, safety_net, secrets_paths, security_sensors, signal_family, stderr_watch, time_contract_sensor, treatment_db, triage_agent, visual_db, weekly_digest
+integrity_tests              → _time_inject, agent_mail, agent_reports_db, agent_signals, assessment_importer, assessment_scheduler, belief_contract, bug_outbox, cbcr_lookup, clinical_kb, config_db, correlation_gate, cpic_reference_db, daemon_liveness, db_regression, diagnosis_guard, doc_translation, ecg_db, finding_identity, generate_constitutions, genome_db, git_facts, google_calendar_fetcher, gp_context, hae_checker, hai_core, health_db, heldout_readiness, i18n, import_medical_events, import_watchdog, import_withings, infra_config, intent_registry, lab_canon, lab_intake_watcher, lab_oracles, lab_promote, labs_db, llm_client, log_rotate, loinc_match, memory_facts_db, metrics_db, morning_test_summary, norm_documents, owner_weekly, parked_decisions, pgs_discovery, pgs_reference, pii_census, plist_env_liveness, producer_registry, profile_reconciler, proposals_db, protocol_fit, protocol_outcomes, protocols_db, pubmed_client, quarantine_db, region_pack, safety_net, secrets_paths, security_sensors, signal_family, stderr_watch, tasks_db, time_contract_sensor, treatment_db, triage_agent, visual_db, weekly_digest
 health_db                    → _time_inject, agent_reports_db, alerts_db, assessments_db, checkins_db, clinical_kb, config_db, constitutions_db, consult_sessions_db, consultations_db, cpic_reference_db, doc_reviews_db, events_db, experiments_db, field_reviews_db, food_floor, generated_food_rules, genome_db, hae_db, hai_context, hypotheses_db, i18n, import_status_db, infra_config, lab_canon, labs_db, memory_db, metrics_db, norm_documents, periods_db, problems_db, profile_db, proposals_db, protocols_db, quarantine_db, rules_db, secrets_paths, tasks_db, treatment_db, workouts_db
-gp_agent                     → _fmt_helpers, _time_inject, beliefs, brief_pipeline, brief_state, brief_validator, config_db, env_context, food_rule_review, genome_context, gp_context, hai_core, hai_hypotheses, health_ai, health_db, i18n, labs_db, lifestyle_agents, llm_client, location_signal, notify, patient_context, promethease_context, safety_net, wellally_consult
+gp_agent                     → _fmt_helpers, _time_inject, agent_reports_db, autosleep_analysis, autosleep_payload, beliefs, brief_pipeline, brief_state, brief_validator, config_db, env_context, food_rule_review, genome_context, gp_context, hae_snapshot_policy, hai_core, hai_hypotheses, health_ai, health_db, i18n, labs_db, lifestyle_agents, llm_client, location_signal, metrics_db, notify, patient_context, promethease_context, safety_net, wellally_consult
 monthly_consilium            → _time_inject, cbcr_hypothesis, consilium_roster, food_rule_generator, generated_food_rules, genome_context, gp_agent, gp_context, hai_analysis, hai_core, hai_hypotheses, health_db, hypothesis_semantic_check, hypothesis_verdict, i18n, llm_client, notify, patient_context, pharmaco_context, prs_context, traits_context, wellness_context
 task_agent                   → _fmt_helpers, _time_inject, assessment_importer, assessment_scheduler, config_db, gp_context, hai_core, health_db, i18n, lab_canon, labs_db, llm_client, location_signal, memory_facts_db, notify, reminders_backend, reminders_sync, secrets_paths, task_guard, task_route, tasks_db
 lab_intake_watcher           → _time_inject, daemon_liveness, doc_triage, genome_intake, hai_core, health_db, i18n, import_all, import_medical_events, infra_config, lab_backfill, lab_recognizer, link_fetch, llm_client, notify, plist_env_liveness, secrets_paths, tasks_db
+gp_context                   → _fmt_helpers, _time_inject, assessment_scheduler, autosleep_payload, belief_contract, correlation_gate, ecg_db, genome_context, health_db, i18n, lab_canon, labs_db, lifestyle_agents, notify, patient_context
 hypothesis_consilium_eval    → _time_inject, consilium_roster, hai_core, health_db, hypothesis_verdict, i18n, lab_canon, labs_db, lifestyle_agents, llm_client, notify, patient_context, protocol_fit, protocol_outcomes, wellally_consult
 generate_constitutions       → _time_inject, belief_contract, config_db, correlation_gate, doc_translation, food_profile, hai_core, health_db, i18n, infra_config, labs_db, llm_client, profile_reconciler, secrets_paths
+getting_started              → _time_inject, agent_reports_db, autosleep_analysis, brief_gate, food_quarterly, generate_constitutions, google_calendar_fetcher, health_db, i18n, labs_db, metrics_db, release_notice, secrets_paths, signal_family
 night_cycle                  → _fmt_helpers, _time_inject, agent_reports_db, bug_inbox, bug_report, finding_identity, i18n, morning_test_summary, night_investigator, notify, owner_gate, owner_nag, parked_decisions, weekly_digest
 agent_reply                  → _time_inject, agent_mail, config_db, gp_context, hai_chat, hai_core, i18n, llm_client, mcp_tools, notify, patient_context, task_guard, tasks_db
 assessment_dialog            → _fmt_helpers, _time_inject, assessment_importer, assessment_scheduler, config_db, genome_intake, health_db, i18n, notify, problems_db, profile_db, secrets_paths, treatment_db
 brief_pipeline               → _time_inject, brief_cards, brief_gate, calendar_client, env_context, food_profile, genome_context, health_ai, health_db, location_signal, safety_net, trails, trend_alerts
 consult_prep                 → _time_inject, config_db, genome_context, hai_core, hai_hypotheses, health_db, i18n, infra_config, labs_db, llm_client, notify, patient_context, treatment_summary
-gp_context                   → _fmt_helpers, _time_inject, belief_contract, correlation_gate, ecg_db, genome_context, health_db, i18n, lab_canon, labs_db, lifestyle_agents, notify, patient_context
-getting_started              → _time_inject, brief_gate, food_quarterly, generate_constitutions, google_calendar_fetcher, health_db, i18n, labs_db, metrics_db, release_notice, secrets_paths, signal_family
 hai_hypotheses               → _time_inject, cbcr_hypothesis, gp_context, hai_core, health_db, i18n, llm_client, notify, patient_context, protocol_fit, protocol_outcomes, secrets_paths
 longitudinal_analysis        → _time_inject, belief_contract, correlation_gate, git_facts, health_db, i18n, lab_canon, metrics_db, notify, quarantine_db, secrets_paths, signal_family
 agent_signals                → _time_inject, agent_mail, config_db, health_db, i18n, lab_canon, labs_db, profile_db, protocol_outcomes, safety_net, treatment_db
@@ -1224,16 +1234,16 @@ doc_agent                    → _time_inject, doc_translation, git_facts, hai_c
 hai_context                  → _fmt_helpers, _time_inject, calendar_client, genome_context, gp_context, health_db, lab_canon, labs_db, lifestyle_agents, metrics_db, patient_context
 import_medical_events        → config_db, events_db, hai_core, health_db, infra_config, lab_intake_watcher, lab_schedule_extractor, llm_client, problems_db, treatment_db, treatment_extractor
 mcp_tools                    → _time_inject, food_profile, generated_food_rules, i18n, lab_canon, labs_db, memory_facts_db, metrics_db, patient_context, pii_census, problems_db
+survivorship_curator         → _time_inject, cbcr_hypothesis, gp_context, hai_core, hai_hypotheses, health_db, hypothesis_semantic_check, i18n, llm_client, notify, task_guard
 wellally_consult             → _fmt_helpers, _time_inject, consilium_roster, genome_context, hai_core, health_db, labs_db, lifestyle_agents, llm_client, patient_context, treatment_summary
 hai_chat                     → _time_inject, config_db, gp_context, hai_context, hai_core, hai_reports, health_db, llm_client, memory_facts_db, treatment_db
 hai_reports                  → _fmt_helpers, _time_inject, clinical_kb, gp_context, hai_core, health_db, infra_config, llm_client, pubmed_client, wellally_consult
+lifestyle_agents             → autosleep_payload, consilium_roster, genome_context, gp_context, hai_core, health_db, llm_client, patient_context, promethease_context, workouts_db
+literature_curator           → _time_inject, cbcr_hypothesis, hai_core, hai_hypotheses, health_db, hypothesis_semantic_check, i18n, llm_client, notify, task_guard
 llm_admission                → doc_translation, hai_core, health_db, i18n, lab_canon, lab_promote, lab_recognizer, llm_client, notify, treatment_extractor
-survivorship_curator         → _time_inject, cbcr_hypothesis, gp_context, hai_core, hai_hypotheses, health_db, hypothesis_semantic_check, i18n, llm_client, notify
 food_profile                 → clinical_kb, food_floor, food_genome, food_staples, generated_food_rules, health_db, i18n, repertoire, taste
 food_rule_generator          → _time_inject, clinical_kb, food_floor, food_genome, food_profile, food_staples, generated_food_rules, hai_core, llm_client
 lab_backfill                 → _time_inject, hai_core, health_db, infra_config, lab_oracles, lab_recognizer, lab_specimen, labs_db, llm_client
-lifestyle_agents             → consilium_roster, genome_context, gp_context, hai_core, health_db, llm_client, patient_context, promethease_context, workouts_db
-literature_curator           → _time_inject, cbcr_hypothesis, hai_core, hai_hypotheses, health_db, hypothesis_semantic_check, i18n, llm_client, notify
 patient_context              → _time_inject, beliefs, health_db, labs_db, memory_config, memory_facts_db, memory_salience, problems_db, treatment_summary
 safety_net                   → _time_inject, config_db, health_db, i18n, lab_canon, labs_db, norm_documents, notify, rules_db
 weekly_digest                → _time_inject, config_db, diagnosis_guard, hai_core, i18n, llm_client, notify, pii_census, secrets_paths
@@ -1256,6 +1266,7 @@ triage_agent                 → _fmt_helpers, _time_inject, finding_identity, h
 agent_mail                   → _time_inject, config_db, health_db, mcp_tools, notify, secret_guard
 assessment_bot_handlers      → _fmt_helpers, _time_inject, assessment_dialog, health_db, i18n, notify
 bug_report                   → _time_inject, genome_db, health_db, notify, screen_trace, secrets_paths
+cbcr_hypothesis              → _time_inject, cbcr_lookup, gp_agent, gp_context, hai_core, llm_client
 food_quarterly               → _time_inject, clinical_kb, food_profile, health_db, i18n, secrets_paths
 genome_update_agent          → _fmt_helpers, _time_inject, hai_core, health_db, i18n, llm_client
 health_ai                    → hai_analysis, hai_chat, hai_context, hai_core, hai_hypotheses, hai_reports
@@ -1266,7 +1277,6 @@ labs_db                      → _time_inject, clinical_kb, health_db, i18n, lab
 memory_consolidation         → beliefs, hai_core, health_db, i18n, llm_client, memory_facts_db
 protocol_fit                 → _time_inject, agent_mail, agent_reply, config_db, health_db, i18n
 task_route                   → _time_inject, agent_mail, agent_reply, config_db, health_db, task_agent
-cbcr_hypothesis              → _time_inject, cbcr_lookup, gp_agent, hai_core, llm_client
 dashboard                    → daemon_liveness, dashboard_db, dashboard_state, health_db, infra_config
 env_context                  → brief_cards, config_db, env_sources, location_signal, region_pack
 hae_checker                  → _time_inject, health_db, import_apple_health, infra_config, metrics_db
@@ -1282,12 +1292,14 @@ reminders_sync               → health_db, notify, reminders_backend, secrets_p
 assessment_importer          → _time_inject, assessment_scheduler, health_db, i18n
 beliefs                      → _time_inject, calendar_client, health_db, memory_facts_db
 food_genome                  → clinical_kb, i18n, region_pack, seasonal_produce
+import_apple_health          → _time_inject, hae_snapshot_policy, health_db, infra_config
 import_oura                  → health_db, infra_config, oura_oauth, secrets_paths
 lab_extractor                → _time_inject, hai_core, infra_config, llm_client
 lab_reconcile                → _time_inject, health_db, import_all, lab_backfill
 lab_specialized              → health_db, lab_canon, lab_promote, labs_db
 llm_client                   → api_spend_log, i18n, llm_translate, secret_guard
 location_signal              → _time_inject, config_db, health_db, memory_facts_db
+metrics_db                   → _time_inject, autosleep_payload, hae_snapshot_policy, health_db
 monthly_api_report           → _time_inject, i18n, model_health_check, notify
 night_investigator           → hai_core, i18n, llm_client, owner_gate
 night_repair                 → finding_identity, infra_config, notify, secrets_paths
@@ -1312,7 +1324,6 @@ gen_arch_blocks              → gen_blueprint, health_db, infra_config
 genome_context               → hai_core, health_db, llm_client
 hai_analysis                 → _time_inject, health_db, metrics_db
 health_mcp                   → mcp_auth, mcp_tools, notify
-import_apple_health          → _time_inject, health_db, infra_config
 import_fitdays               → _time_inject, health_db, infra_config
 lab_drytest                  → hai_core, health_db, infra_config
 lab_freshness_twotier        → _time_inject, health_db, lab_canon
@@ -1330,6 +1341,7 @@ screen_trace                 → _time_inject, i18n, secrets_paths
 smoke_tests                  → gp_agent, health_ai, health_db
 survivorship_analyzer        → _time_inject, assessment_scheduler, health_db
 treatment_extractor          → hai_core, health_db, llm_client
+agent_reports_db             → autosleep_analysis, health_db
 backfill_critical_flag       → health_db, memory_salience
 brief_cards                  → hai_analysis, metrics_db
 brief_state                  → brief_gate, config_db
@@ -1355,7 +1367,6 @@ import_hr_activity           → health_db, import_apple_health
 ingest_lan                   → daemon_liveness, infra_config
 log_rotate                   → hae_checker, secrets_paths
 memory_truthcheck            → health_db, memory_consolidation
-metrics_db                   → _time_inject, health_db
 norm_documents               → _time_inject, lab_canon
 oura_oauth                   → _time_inject, secrets_paths
 parked_decisions             → _time_inject, config_db
@@ -1373,7 +1384,6 @@ treatment_summary            → health_db, i18n
 trend_alerts                 → clinical_kb, health_db
 wellness_pipeline            → i18n, traits_pipeline
 withings_api                 → _time_inject, secrets_paths
-agent_reports_db             → health_db
 alerts_db                    → health_db
 api_spend_log                → _time_inject
 assessments_db               → health_db
@@ -1677,6 +1687,12 @@ XFAIL — известные баги, документированы как `pa
 ## ЛОГ АРХИТЕКТУРНЫХ ИЗМЕНЕНИЙ
 
 <!-- GEN:ARCH_LOG:START -->
+- `2026-12-21` — `agent_reports_db` + зависимость: autosleep_analysis; `getting_started` + зависимость: agent_reports_db, autosleep_analysis; `gp_agent` + зависимость: agent_reports_db, autosleep_analysis, autosleep_payload, hae_snapshot_policy, metrics_db; `gp_context` + зависимость: autosleep_payload (+3 изменений)
+- `2026-12-06` — `gp_context` + зависимость: assessment_scheduler
+- `2026-12-06` — `integrity_tests` − зависимость: import_apple_health
+- `2026-11-29` — `literature_curator` + зависимость: task_guard; `survivorship_curator` + зависимость: task_guard
+- `2026-11-26` — `integrity_tests` + зависимость: tasks_db
+- `2026-11-25` — `cbcr_hypothesis` + зависимость: gp_context
 - `2026-11-21` — `llm_admission` + зависимость: lab_promote
 - `2026-11-21` — `agent_reply` + зависимость: task_guard
 - `2026-11-19` — `lifestyle_agents` + зависимость: workouts_db

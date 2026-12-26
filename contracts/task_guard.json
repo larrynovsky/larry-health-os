@@ -4,6 +4,7 @@
     "judge_pair",
     "audit_new_task",
     "report_failure",
+    "FAULT_CODES",
     "start_batch"
   ],
   "depends_on": [
@@ -77,7 +78,7 @@
     "verdict": "disposable",
     "items": {
       "D1": "One capability: optional shadow comparison of task pairs; task ownership stays in tasks_db.",
-      "D2": "start_batch() returns run-local state; pass it to audit_new_task(new, batch=...) for every task in one creation loop. judge_pair returns verdict/confidence/judge/reason; report_failure emits throttled operational fault.",
+      "D2": "start_batch() returns run-local state; pass it to audit_new_task(new, batch=...) for every task in one creation loop. judge_pair returns verdict/confidence/judge/reason; report_failure(reasons=None) emits throttled operational fault naming WHY: reason codes from FAULT_CODES (unknown → other), or error:<builtin exception type> of the handled exception (other types → error:other); never exception or response text. The daily throttle keeps the first failure's reason only.",
       "D3": "Only named public operations; HTTP is stdlib and fixed endpoint. No private neighbor calls.",
       "D4": "One module; mutable breaker/budget/configuration state is explicit and run-scoped. Only log suppression is process-scoped, keyed by tenant secret path.",
       "D5": "tests/unit/test_task_guard.py exercises real SQLite, mocked HTTP, redaction, missing key, invalid responses, off, enforce, report, memory and assistant-fact producers and throttle.",

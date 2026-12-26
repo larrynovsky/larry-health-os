@@ -480,3 +480,140 @@ def test_shared_db_fixture_keeps_fault_state_beside_temporary_database(world):
     assert Path(health_db.DB_PATH) == world.db.path
     task_guard.report_failure()
     assert (world.db.path.parent / 'task_guard_fault.json').is_file()
+
+
+@pytest.mark.parametrize('source', ['literature_curator', 'survivorship_curator'])
+def test_curator_tasks_are_audited_and_journaled(world, source):
+    """Карточка 27.11 «источники без журнала»: кураторы писали задачи мимо сторожа."""
+    import importlib
+    curator = importlib.import_module(source)
+    old = world.db.add_task('old', type='action')
+    tid = curator._execute_task({'pmid': 'PM_SYN', 'title': 'synthetic', 'type': 'x'},
+                                {'summary': 'synthetic summary', 'rationale': 'synthetic',
+                                 'task_type': 'action'})
+    assert tasks_db.get_task(tid)['source'] == source
+    assert {(r['new_task_id'], r['open_task_id']) for r in journal(world)} == {(tid, old)}
+    with health_db.get_conn() as conn:
+        snapshot = tasks_db.guard_coverage(conn=conn, start='2000-01-01', end='2100-01-01')
+    assert source not in snapshot['sources_without_journal']
+
+
+@pytest.mark.parametrize('source', ['literature_curator', 'survivorship_curator'])
+def test_curator_task_survives_audit_failure(world, source):
+    import importlib
+    curator = importlib.import_module(source)
+
+    def unavailable(**kw):
+        raise RuntimeError('synthetic snapshot failure')
+    world.mp.setattr(tasks_db, 'get_open_tasks', unavailable)
+    faults = []
+    world.mp.setattr(notify, 'fault', lambda *a, **kw: faults.append(a))
+    tid = curator._execute_task({}, {'summary': 's', 'rationale': 'r', 'task_type': 'action'})
+    assert tid is not None and tasks_db.get_task(tid)['status'] == 'open'
+    assert journal(world) == []
+    assert len(faults) == 1, "сбой сторожа у куратора прошёл без report_failure: оператор не узнает"
+
+
+@pytest.mark.parametrize('source,finder', [('literature_curator', '_get_unprocessed_findings'),
+                                           ('survivorship_curator', '_get_actionable_findings')])
+def test_curator_run_shares_one_guard_batch_across_findings(world, source, finder):
+    """Ночной разбор 27.11 (03bae1fd, ревью): аудит без общей пачки давал каждой из до 10
+    находок свой бюджет и обнулённый счётчик ошибок — 6 обращений вместо 3 на двух задачах
+    и трёх соседях. Контракт task_guard D2/D6: одна start_batch() на цикл run()."""
+    import importlib
+    curator = importlib.import_module(source)
+    for i in range(3):
+        world.db.add_task(f'neighbour {i}', type='action')
+    world.status = 503                                   # провайдер стабильно отвечает ошибкой
+    world.mp.setattr(curator, finder, lambda *a, **kw: [
+        {'pmid': 'PM_SYN_1', 'title': 'synthetic one', 'type': 'x1'},
+        {'pmid': 'PM_SYN_2', 'title': 'synthetic two', 'type': 'x2'}])
+    world.mp.setattr(curator, '_build_short_context', lambda *a, **kw: '')
+    decisions = iter([{'action': 'task', 'summary': 'synthetic first', 'rationale': 'r', 'task_type': 'action'},
+                      {'action': 'task', 'summary': 'synthetic second', 'rationale': 'r', 'task_type': 'action'}])
+    world.mp.setattr(curator, '_haiku_decide', lambda *a, **kw: next(decisions))
+    world.mp.setattr(notify, 'fault', lambda *a, **kw: None)
+    curator.run()
+    created = [t for t in world.db.fetchall('SELECT id, source FROM tasks') if t['source'] == source]
+    assert len(created) == 2, created
+    breaker = config_db.get_config('tasks.guard_breaker_failures', config_db.TASK_GUARD_BREAKER_FAILURES)
+    assert len(world.calls) == int(breaker), (
+        f'{len(world.calls)} обращений к провайдеру: счётчик ошибок обнулялся между находками одного run()')
+    reasons = [r['reason'] for r in journal(world) if r['judge'] == 'jev']
+    assert reasons.count('breaker_open') == len(reasons) - int(breaker), reasons
+
+def _broken_snapshot(key):
+    def get_open_tasks(**kw):
+        raise KeyError(key)
+    return get_open_tasks
+
+
+@pytest.mark.parametrize('failure,why', [('http', '(http_error)'), ('snapshot', '(error:KeyError)')])
+def test_fault_text_names_reason_code_not_payload(world, failure, why):
+    """Карточка 2026-11-29: сбой без причины в тексте ночью не разобрать. Текст несёт
+    фиксированный код или тип исключения — не текст ответа и не ключ."""
+    w = world
+    w.db.add_task('old', type='action')
+    faults = []
+    w.mp.setattr(notify, 'fault', lambda tech, **kw: faults.append(tech))
+    if failure == 'http':
+        w.status = 503
+    else:
+        w.mp.setattr(tasks_db, 'get_open_tasks', _broken_snapshot(w.key))
+    assert len(extract(w, {'type': 'action', 'content': 'new'})) == 1
+    tech, = faults
+    assert tech.startswith('task_guard: ') and tech.endswith(why)
+    assert w.key not in tech
+
+
+def test_fault_text_maps_unknown_reason_to_other(world):
+    """Ревью 29.11 (1c0c327d): проверка одного алфавита пропускала любое значение в текст."""
+    faults = []
+    world.mp.setattr(notify, 'fault', lambda tech, **kw: faults.append(tech))
+    task_guard.report_failure(['synthetic_private_payload', 'http_error'])
+    tech, = faults
+    assert tech.endswith('(http_error,other)') and 'synthetic_private_payload' not in tech
+
+
+def test_fault_text_names_only_builtin_exception_types(world):
+    faults = []
+    world.mp.setattr(notify, 'fault', lambda tech, **kw: faults.append(tech))
+
+    class SyntheticSecretNamedError(Exception):
+        pass
+    for exc, why in ((SyntheticSecretNamedError('x'), '(error:other)'), (KeyError('x'), '(error:KeyError)')):
+        (world.db.path.parent / 'task_guard_fault.json').unlink(missing_ok=True)   # сутки троттлинга
+        try:
+            raise exc
+        except Exception:
+            task_guard.report_failure()
+        assert faults[-1].endswith(why), faults[-1]
+    assert all('SyntheticSecretNamed' not in f for f in faults)
+
+
+@pytest.mark.parametrize('body', [b'{not json', b'{"answers": {}}', b'{"answers": {"pair": {"choice": "new"}}}'])
+def test_ok_status_with_broken_body_is_invalid_response_not_network(world, body):
+    """Ревью 29.11: HTTP 200 с битым JSON или без полей помечался provider_unavailable —
+    оператор шёл проверять сеть, а сломан ответ."""
+    w = world
+    w.db.add_task('old', type='action')
+
+    class Broken:
+        def __init__(self, host, timeout):
+            pass
+
+        def request(self, *a, **kw):
+            w.calls.append(a)
+
+        def getresponse(self):
+            return SimpleNamespace(status=200, read=lambda n: body)
+
+        def close(self):
+            pass
+    w.mp.setattr(task_guard.http.client, 'HTTPSConnection', Broken)
+    faults = []
+    w.mp.setattr(notify, 'fault', lambda tech, **kw: faults.append(tech))
+    assert len(extract(w, {'type': 'action', 'content': 'new'})) == 1
+    assert [r['reason'] for r in journal(w) if r['judge'] == 'jev'] == ['invalid_response']
+    tech, = faults
+    assert tech.endswith('(invalid_response)'), tech

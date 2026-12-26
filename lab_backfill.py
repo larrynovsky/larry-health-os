@@ -327,7 +327,8 @@ def _record_recognized(sha: str, source_file: str, run_id: str) -> None:
 def run_backfill(run_id: str, max_docs: int | None = None,
                  only: str | None = None, doc_path: str | None = None,
                  date: str | None = None, force: bool = False,
-                 pages: list[int] | None = None, reraise: bool = False) -> dict:
+                 pages: list[int] | None = None, reraise: bool = False,
+                 on_page=None) -> dict:
     """`pages` — адресное перечитывание конкретных страниц (номера с 1).
 
     Позволяет исправить отдельную страницу без vision-прогона всего документа.
@@ -338,6 +339,8 @@ def run_backfill(run_id: str, max_docs: int | None = None,
     Нужен приёмнику одного файла (lab_intake_watcher): из счётчика он мог поднять только
     свой RuntimeError, и журнал сбоев терял тип и кадры настоящей причины — отчёты /bug
     сливались в один отпечаток «RuntimeError в process_once» (карточка report:ecaba4, 03.11).
+
+    `on_page` — см. lab_recognizer.recognize: пульс службы на длинном документе.
     """
     health_db.init_db()
     refs = labs_db.get_lab_refs()
@@ -366,7 +369,7 @@ def run_backfill(run_id: str, max_docs: int | None = None,
             log.info(f"SKIP dup (уже распознан по content-hash): {source_file}")
             continue
         try:
-            res = lab_recognizer.recognize(abs_path, date, vocab=vocab, pages=pages)
+            res = lab_recognizer.recognize(abs_path, date, vocab=vocab, pages=pages, on_page=on_page)
             tests = [{
                 "canonical_name": t.get("canonical_name"), "value": t.get("value"),
                 "unit": t.get("unit"), "ref_low": t.get("ref_low"),

@@ -64,11 +64,12 @@ def _belief(conn, generated_local: str):
                   json.dumps(body, ensure_ascii=False)))
 
 
-def _repair(conn, *, repaired_utc: str, reverted_utc: "str | None" = None):
+def _repair(conn, *, repaired_utc: str, reverted_utc: "str | None" = None,
+            home: str = "sqlite:daily_metrics"):
     conn.execute(
         "INSERT INTO data_repair_log(run_id, repaired_at, home, entity, field, "
         "old_value, new_value, reason, reverted_at) VALUES (?,?,?,?,?,?,?,?,?)",
-        ("t", repaired_utc, "sqlite:daily_metrics", "2032-04-01", "sleep_deep",
+        ("t", repaired_utc, home, "2032-04-01", "sleep_deep",
          json.dumps(0.0), json.dumps(None), "оракул", reverted_utc),
     )
 
@@ -203,3 +204,32 @@ def test_sensor_says_unknown_rather_than_fine(db):
         c.execute("DROP TABLE data_repair_log")
     assert any("не проверено" in lbl for lbl in _warn_labels(db)), \
         "журнала нет — датчик обязан сказать «не знаю», а не промолчать как при чистых данных"
+
+
+# ── Правка таблицы, которую продольный анализ НЕ читает, веру не старит (night_repair 45a6e885) ──
+# Дом бывает и с префиксом (штатные писатели), и голым (разовые ремонты: owner_repair_20261122
+# писал `problem_list` и `lab_results`) — оба вида обязаны судиться одинаково.
+
+@pytest.mark.parametrize("home", ["sqlite:medications", "sqlite:events", "sqlite:memory",
+                                  "sqlite:tasks", "sqlite:problem_list", "problem_list",
+                                  "medications", "sqlite:protocols"])
+def test_repair_of_non_input_table_leaves_belief_fresh(db, home):
+    with db.get_conn() as c:
+        _belief(c, _local(_UTC_INSTANT - dt.timedelta(days=2)))
+        _repair(c, repaired_utc=_utc(_UTC_INSTANT), home=home)
+    assert _read(db)["stale_vs_data"] is False, (
+        f"{home} продольный анализ не читает — ни одно число веры от этой правки не сдвинулось"
+    )
+
+
+@pytest.mark.parametrize("home", ["sqlite:daily_metrics", "json:daily_metrics",
+                                  "sqlite:daily_metrics.raw", "sqlite:periods",
+                                  "sqlite:lab_results", "lab_results", "specialized_lab_results",
+                                  "sqlite:never_seen_home"])
+def test_repair_of_input_or_unknown_home_marks_stale(db, home):
+    """Негативный контроль: входы веры (в т.ч. голое lab_results из ремонта 22.11) и незнакомый
+    дом по-прежнему старят её — неизвестное ошибается в сторону лишней перепроверки."""
+    with db.get_conn() as c:
+        _belief(c, _local(_UTC_INSTANT - dt.timedelta(days=2)))
+        _repair(c, repaired_utc=_utc(_UTC_INSTANT), home=home)
+    assert _read(db)["stale_vs_data"] is True

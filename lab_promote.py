@@ -399,6 +399,43 @@ def prepare(rows: list, aliases: dict) -> tuple[list, list]:
     return kept, blocked
 
 
+def _unit_drift(kept: list, history: list) -> tuple[list, list]:
+    """Строка, чья единица не сходится с историей того же аналита, ждёт ревью.
+
+    Решение владельца 2026-12-21 (урок C-218): бланк принёс BUN и VLDL в ммоль/л, история
+    в мг/дл, правила пересчёта не было — `to_conventional` вернул значение как есть,
+    и ряд получил мнимое падение. Ночной датчик несходимости это видит, но после записи
+    и в общем списке. Здесь тот же предикат (`lab_canon.unit_convergence_gaps`, второго
+    дома у правила нет) судит ОДНУ новую точку против истории ДО записи.
+
+    Блок только когда история сама сходилась, а с новой единицей перестала: если история
+    уже несходима, новая точка ничего не ухудшает, и судить её нечем. Строки того же
+    документа в историю не входят — их и заменяет повторный промоут. Пустая единица не
+    судится (безразмерное и потеря единицы стерегут другие гейты).
+    `history` — строки канона: test_name, unit, specimen, source.
+    """
+    hist = defaultdict(lambda: defaultdict(set))
+    for h in history:
+        if (h.get("unit") or "").strip():
+            key = (h["test_name"], h.get("specimen") or "blood")
+            hist[key][h.get("source") or ""].add(h["unit"])
+    out_kept, out_blocked = [], []
+    for r in kept:
+        unit = (r.get("unit") or "").strip()
+        by_src = hist.get((r["_cname"], r["_specimen"]))
+        own = f"doc:{r.get('source_file')}"
+        past = set().union(*[u for src, u in by_src.items() if src != own]) if by_src else set()
+        if unit and past:
+            name = r["_cname"]
+            if (not lab_canon.unit_convergence_gaps({name: past})
+                    and lab_canon.unit_convergence_gaps({name: past | {unit}})):
+                tgt = lab_canon.to_conventional(name, 1.0, unit)[1]
+                out_blocked.append((r, f"unit-drift:{tgt} против {sorted(past)[0]}"))
+                continue
+        out_kept.append(r)
+    return out_kept, out_blocked
+
+
 def split_groups(kept: list, spread: float | None = None) -> tuple[list, list]:
     """Подготовленные строки → (promote, conflicts) по ключу (дата, имя, материал).
 
@@ -534,13 +571,15 @@ def plan(run_id: str, reject_file: str | None, execute: bool):
             "WHERE run_id=? AND COALESCE(review_status,'pending')!='rejected'",
             (run_id,))]
         old_rows = [dict(r) for r in conn.execute(
-            "SELECT id, date, test_name, value, source, specimen FROM lab_results")]
+            "SELECT id, date, test_name, value, unit, source, specimen FROM lab_results")]
 
     # --- категории старого канона ---
     preserve = [r for r in old_rows if _is_preserved(r["source"])]
     to_delete = [r for r in old_rows if not _is_preserved(r["source"])]
 
     new_rows, blocked = prepare(new_rows, aliases)
+    new_rows, drifted = _unit_drift(new_rows, old_rows)
+    blocked += drifted
     promote, conflicts = split_groups(new_rows)
 
     # Частичные записи должны применяться монотонно: старый прогон поверх нового

@@ -114,14 +114,12 @@ oura_freshness_check и лаб-конвейер 2026-06-30). Актуальны�
 
 <!-- BEGIN AUTOGEN: integrity-sensors (gen_testing_contracts.py) -->
 
-### Реестр датчиков целостности (204 шт., генерируется)
+### Реестр датчиков целостности (203 шт., генерируется)
 
 > Источник: `integrity_tests.py`. Таблица построена из AST — не редактировать руками, менять код. launchd 07:50 → triage 08:00.
 
 | Датчик (label) | Функция | Что проверяет |
 |---|---|---|
-| последние данные HRV не старше 48ч | `check_data_freshness` | — |
-| <dynamic> | `check_data_window` | — |
 | шаги из flat daily_metrics видны через get_day() | `check_steps_visible_via_get_day` | Консистентность шагов: если steps есть в flat daily_metrics.steps — |
 | ключевые метрики (HRV + sleep) присутствуют | `check_core_metrics` | — |
 | недельная статистика не пуста | `check_stats_non_empty` | — |
@@ -238,6 +236,8 @@ oura_freshness_check и лаб-конвейер 2026-06-30). Актуальны�
 | провенанс стадий сна (чинит сам) | `check_sleep_stage_provenance` | Фальшивые стадии сна не должны существовать — а если появились, чинятся САМИ. |
 | смешение приборов в вере (ратчет) | `check_sleep_device_mixing` | Сон от одного прибора, ВСР от другого — в одной строке веры. Ратчет, не порог. |
 | карантин без вердикта | `check_quarantine_stuck` | Карантин без вердикта дольше QUARANTINE_STUCK_DAYS — затор, а не порядок. |
+| формулы вендора сохраняют связь | `check_vendor_formula_drift` | Vendor-tagged pairs: recent \|Spearman r\| below their historical lower quantile. |
+| теневой сторож задач не ослеп | `check_task_guard_blindness` | Seven-day shadow coverage for this tenant; only counts/reasons/source IDs. |
 | mc_gap: открытия на разрешении Монте-Карло (триггер Фаз 1/3-а) | `check_mc_gap` | MC-зазор: любой прошедший BY-вердикт лёг в ±2·MCSE от своей линии отбора → решение об |
 | pass-set мерцание (Фаза 4 триггер онлайн-контроллера) | `check_passset_flicker` | Мерцание pass-set: членство прошедших пар изменилось между двумя прогонами → пара впервые |
 | глубина истории pass-set (тихая потеря базы сравнения) | `check_passset_history_depth` | История снимков короче календаря → её подчистили или файл пересоздали. |
@@ -247,7 +247,6 @@ oura_freshness_check и лаб-конвейер 2026-06-30). Актуальны�
 | расписание GP monthly | `check_gp_schedule` | GP monthly ≤35д. |
 | review_date проблем и протоколов | `check_review_dates` | Проблемы и протоколы с просроченным review_date. |
 | температура ночью приходит вместе со сном | `check_temperature_arrives` | Сон за ночь пришёл, а градусов температуры нет (решение владельца 12.11, нить temp-guards). |
-| автоматизация тренировок HAE жива | `check_hae_workouts_automation` | Автоматизация HAE «Workouts» жива (решение владельца 12.11, нить temp-guards): Oura записал |
 | актуальность клинических периодов | `check_periods_expiry` | Клинические периоды: фазы watchful_waiting с истёкшей датой без next phase. |
 | даты терапии: periods ↔ problem_list, medications, профиль | `check_treatment_dates_agree` | Даты терапий в `periods` (primary) против `problem_list` (копии в полях и заголовках), |
 | лечение извлечено из документов | `check_treatment_history_extracted` | Лечение — производное из документов (medications), не ручная строка. |
@@ -302,7 +301,7 @@ oura_freshness_check и лаб-конвейер 2026-06-30). Актуальны�
 | карта проекта пересобрана после закрытия нити | `check_arch_map_fresh` | Карта проекта (ARCH_SNAPSHOT ru/en) пересобрана после последнего закрытия нити. |
 | MDT-консилиум свеж (producer) | `check_consilium_freshness` | monthly_consilium пишет agent_report('monthly_consilium'). Молчание = гипотезы |
 | календарь свеж (producer) | `check_calendar_freshness` | calendar_cache.json кормит GP-контекст; fetcher hourly. Молчание = устаревший |
-| биометрия свежа у каждого тенанта (producer: oura-import.partner) | `check_tenant_biometrics_freshness` | Биометрия свежа У КАЖДОГО тенанта, а не только у владельца. |
+| синхронизация Oura свежа у каждого тенанта (producer: oura-import, oura-import.partner) | `check_tenant_oura_sync` | Синхронизация Oura у каждого тенанта (решение владельца 06.12; §14, абзац «датчик потока |
 | реестр производителей полон (context_gate_orphan) | `check_producer_registry` | context_gate_orphan: каждый scheduled-производитель покрыт датчиком или |
 | пульс вотчера входа (§14) | `check_lab_intake_pulse` | §14 для вотчера входа: доказываем, что ЦИКЛ крутится, а не что процесс жив. |
 | вход не слеп: новые файлы доезжают до staging (§17) | `check_lab_intake_blind_spot` | Вторая половина предиката (§17): пульс есть, а работы нет. |
@@ -325,12 +324,11 @@ oura_freshness_check и лаб-конвейер 2026-06-30). Актуальны�
 | у каждого класса лаб-строк есть вердикт о доме | `check_lab_class_verdicts_complete` | Каждый класс, который РЕАЛЬНО есть в данных, имеет вердикт человека. |
 | проверки машины Studio дошли (машинный судья) | `check_machine_judge_alive` | Проверки машины Studio дошли до владельца: квитанция машинного прогона свежа, его находки — |
 
-### Пороги-константы (42 шт., генерируется)
+### Пороги-константы (41 шт., генерируется)
 
 | Константа | Значение | Пояснение |
 |---|---|---|
 | `DATA_FRESHNESS_HOURS` | 26 | oura/apple_health: conit C1 |
-| `MIN_DAYS_WITH_DATA` | 5 | из последних 7 дней должно быть данных >= N |
 | `GP_WEEKLY_MAX_AGE_DAYS` | 8 | GP weekly report не старше N дней |
 | `GP_MONTHLY_MAX_AGE_DAYS` | 35 | GP monthly report не старше N дней |
 | `GP_REPORT_MAX_AGE_DAYS` | 8 | обратная совместимость → weekly |

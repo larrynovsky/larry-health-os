@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/dashboard.md sha256:80390d16787e -->
+<!-- translation-of: docs/explanation/dashboard.md sha256:281d5ec2bf34 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](dashboard.md)
@@ -43,3 +43,7 @@ The dashboard solves exactly one problem: to provide a convenient way to *see* w
 The core dashboard logic lives in `dashboard.py`. The subsystem's intent — what it does and why — is described in `subsystem_intent.yaml`. The main page with its computed capability state relies on `getting_started.board` and the `methodology/getting_started.yaml` catalogue, which must cover every entry in the capability registry — or explicitly name the reason why a given capability is omitted.
 
 The dashboard is not the centre of the system and not its brain. It is secondary by design: it reads what already exists, presents it in a convenient form, and is strict about not becoming a source of confusion where confusion is unacceptable.
+
+## AutoSleep on the home page
+
+When direct AutoSleep is the selected source, the Sleep and recovery card shows the saved daily-report assessment and its date. Viewing the home page does not call the model. [Set up and verify AutoSleep](../how-to/autosleep_analysis.md).

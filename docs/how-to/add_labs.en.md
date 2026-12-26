@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/add_labs.md sha256:b612bf47863e -->
+<!-- translation-of: docs/how-to/add_labs.md sha256:55782e8e42cb -->
 **English** · [Русский](add_labs.md)
 
 # How to add lab results
@@ -15,8 +15,8 @@ the review and add the values on your own page; the link arrives in your bot cha
 
 - The best option is the original PDF from the laboratory's website with selectable
   text. Scanned PDFs are also accepted. Send a multi-page PDF as one file;
-  the default limit is **20 pages**. A longer file is not partially recognised:
-  the bot asks you to split it into parts of at most 20 pages. Keep the date and
+  the default limit is **200 pages**. A longer file is not partially recognised:
+  the bot asks you to split it into parts of at most 200 pages. Keep the date and
   test name on them and send the parts as separate files.
 - Photograph the whole paper report, straight and in good light, without glare. The
   date, test names, numbers, units and reference ranges must be readable. Photograph
@@ -64,7 +64,7 @@ Reply: «I've received your link. I'll download and process the file like any ot
 document (genome data, lab results or a medical report), then send you the result in
 a separate message.» Then, for example: «Received “lab.pdf” (25.0 MB). Processing it now.».
 You can close link access after that. The download limit for links is 3072 MB;
-the 20-page PDF limit still applies. See [how to send a large file](send_large_file.md).
+the 200-page PDF limit still applies. See [how to send a large file](send_large_file.md).
 In Docker, a file path on your computer is usually invisible to the bot: use a file
 in chat or a cloud link.
 
@@ -138,4 +138,4 @@ resending the same file does not complete the transfer.
 | The report is unclear, or no results or review link follow the receipt | Get the original PDF or photograph the sheet again and send a new file. The bot sends one message for this file asking for the original PDF or a clearer photo; later polls do not repeat it |
 | The review sheet does not open on your phone | Open it on the computer running the system, or ask for private access through Tailscale |
 | The review sheet is empty, or nothing appears after review | Refresh the home page: it opens the oldest unfinished report. Check it and click “Add to database”. A saved file and `auto` do not yet mean results have been added; doubtful or blocked rows need a separate decision |
-| PDF longer than 20 pages | The bot asks you to split it into parts of 20 pages or fewer; no rows from the long file are added |
+| PDF longer than 200 pages | The bot asks you to split it into parts of 200 pages or fewer; no rows from the long file are added |

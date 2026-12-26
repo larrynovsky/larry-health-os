@@ -10,7 +10,11 @@
 # Прецеденты: 7e6702d (25.09), 241d8ed (28.09).
 # Load-bearing → в git, не iCloud. Diátaxis: reference.
 
-version: 13
+version: 14
+# v14 (2026-11-22): решение владельца 21.11 — 20 структурных пар.
+# Явное ре-объявление по поручению владельца, несмотря на исключение выше.
+# Только пост-BY реестр; quarantine_epoch=7 сохраняет человеческие вердикты.
+# Ни семейство тестов, ни статистический метод карантина не меняются.
 # v13 (2026-11-11, нить activity-temp) — РЕ-ОБЪЯВЛЕНИЕ СОСТАВА ДО прогона (R1), по правилу v8:
 # каждая числовая колонка daily_metrics входит в семью. Новые колонки — отклонение ночной
 # температуры от личной базы Oura в °C (temp_deviation) и его тренд (temp_trend_deviation).
@@ -283,6 +287,30 @@ part_whole_pairs:
 # Потребитель тот же (correlation_gate: колонка structural). ПОСТ-BY фильтр: p/семья/m/version
 # не тронуты. После структурного фильтра допустим и пустой набор содержательных связей.
 algorithmic_derived_pairs:
+  # Решение владельца 21.11 (2026-11-22). Соседние части/границы одной ночи
+  # не являются компонентом друг друга: общий конвейер, НЕ part_whole.
+  - [sleep_awake, sleep_core]
+  - [sleep_awake, sleep_end]
+  - [sleep_awake, sleep_start]
+  - [sleep_core, sleep_end]
+  - [sleep_deep, sleep_core]
+  - [sleep_deep, sleep_end]
+  - [sleep_efficiency, sleep_awake]
+  - [sleep_efficiency, sleep_core]
+  - [sleep_rem, sleep_core]
+  - [sleep_rem, sleep_start]
+  - [sleep_start, sleep_end]
+  - [sleep_total, sleep_awake]
+  - [sleep_total, sleep_start]
+  - [spo2_avg, breathing_disturbance]  # общий датчик
+  - [weight, total_kcal]              # вес — вход формулы расхода
+  # Формула вендора: Sleep Score участвует в ночном восстановлении Oura.
+  # YAML-якоря: метка датчика ниже ссылается на те же записи, не второй реестр.
+  - &oura_core [sleep_core, resilience_sleep_pct]
+  - &oura_efficiency [sleep_efficiency, resilience_sleep_pct]
+  - &oura_inbed [sleep_inbed, resilience_sleep_pct]
+  - &oura_rem [sleep_rem, resilience_sleep_pct]
+  - &oura_total [sleep_total, resilience_sleep_pct]
   - [steps, active_kcal]   # active_kcal суммируется трекером из движения; шаги — главный вход
   # v8 (2026-09-24, data-parity) — тот же класс по провенансу вычисления:
   - [steps, distance_km]              # дистанция = шаги × длина шага (оценка трекера)
@@ -417,3 +445,19 @@ notes: >
   Сейчас в вере: q_A=0.10 (внутрирежимный рычаг) + q_D=0.10 (описательное, не error-rate) + q_lag=0.10
   (направленное предшествование) = раскрытая сумма 0.30. q_on (онлайн-слой Фазы 4) НЕ активен (потока нет).
   Причинное уточнение causal_* — ВНЕ леджера (descriptive, не error-rate). Enforcement суммы = Фаза 4.
+
+# Диагностический монитор, вне статистического допуска гейта. Настройки метода,
+# не клинические константы. Порог |Spearman r| вычисляется из истории каждой пары.
+vendor_formula_monitor:
+  pairs: [*oura_core, *oura_efficiency, *oura_inbed, *oura_rem, *oura_total]
+  window_days: 28
+  history_days: 365
+  step_days: 7
+  min_pairs: 21
+  min_windows: 12
+  lower_quantile: 0.05
+  # Входной экзамен пары (решение владельца 05.12): судим, только если в истории есть связь.
+  # Замер 05.12 (только чтение, 3 года владельца): у пяти пар Oura доля значимых 28-дн. окон
+  # 0.02–0.22 (последний год), медиана |r| 0.14–0.22 — экзамен не сдаёт ни одна, монитор говорит об этом вслух.
+  exam_alpha: 0.05
+  exam_min_linked_share: 0.75

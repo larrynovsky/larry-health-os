@@ -450,6 +450,14 @@ def _notify_patient_view(memory_id: int, cbcr_dict: dict, trigger_label: str = "
     Fallback: если patient_view нет — использует one_line_statement без обрезания.
     """
     import i18n
+    blocked = (cbcr_dict or {}).get("absence_claims_blocked")
+    if blocked:
+        # Политика «не уведомлять ложь» (25.11): текст утверждает отсутствие анализа, который
+        # есть, а исправить его уже нечем. Тишина здесь не невидимая — гипотеза сохранена, и
+        # ночной датчик доставленных текстов называет её задержанной (WARN).
+        log.warning("гипотеза #%s не отправлена: утверждение об отсутствии против канона (%s)",
+                    memory_id, "; ".join(f"{b.get('test')} ({b.get('last_date')})" for b in blocked))
+        return
     pv = (cbcr_dict or {}).get("patient_view") or {}
     one_line = (cbcr_dict or {}).get("one_line_statement") or ""
 

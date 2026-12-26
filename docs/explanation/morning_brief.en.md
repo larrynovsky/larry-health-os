@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/morning_brief.md sha256:2902e76ff930 -->
+<!-- translation-of: docs/explanation/morning_brief.md sha256:8d07db3048d3 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](morning_brief.md)
@@ -55,3 +55,31 @@ At the same time the system has one hard condition: "do not repeat" must never s
 ## Where This Lives in the System
 
 The anti-repeat logic lives in **`brief_pipeline.py`** — that is where decisions are made about what enters the brief, and what is suppressed and why. The intentions and principles of the subsystem are described in **`subsystem_intent.yaml`**: this is a kind of constitution explaining the design in human language. Both files are read together: the first says *how*, the second says *why*.
+
+## AutoSleep estimates in reports (2026-11-17)
+
+A separate factual footer after the narrative shows deep/quality sleep durations reported by AutoSleep. These are the app's own estimates: quality is hours rather than a score. Apple Watch stages and their thresholds are not substituted. Prompts, model calls, clinical rules and statistical columns remain unchanged; no additional API calls.
+
+The data owner metrics_db exposes a bounded read model only when the selected canonical AutoSleepDirect sleep agrees with the same-day snapshot and session boundaries. autosleep_payload renders facts without I/O. gp_agent appends the facts after normal text processing, including the no-other-agent branch. It reads before lifestyle evaluation and checks fingerprint/source again before returning; changes defer the footer with an explicit explanation. Storage failure keeps the independent main report available and logs only its type. Missing values are omitted; explicit zero remains zero. Rounded decimal-hour exports are displayed as approximate minutes.
+
+Only the daily report is extended: old reports are not rewritten or resent. Existing limitations around AutoSleep night/nap scope remain. Oracles: tests/integration/test_autosleep_report_data.py.
+
+## AutoSleep before reasoning — candidate 2026-11-22
+
+The previous change appended estimates after the model answer. This candidate passes them before the answer: metrics_db.get_day returns bounded sleep_source_estimates only for coherent selected AutoSleepDirect sleep; SleepAgent includes them in the main and MDT briefs; gp_context.build_gp_context includes dated estimates in period-report context. The model gateway, roles and call count are unchanged; context grows. New health measurements leave the machine through the existing external provider during analysis, so local storage is not local processing.
+
+AutoSleep deep sleep remains an app estimate. Quality is a duration, not a readiness score. These values are not written to Watch-stage columns, do not inherit their thresholds, and are not compared with their historical means. A reported REM duration is labelled Apple Sleep Stages through AutoSleep. Existing stage trends remain a separate data family. Missing or incoherent estimates do not become zeros. Source observations are not clinical validation.
+
+The candidate is tested with synthetic records: tests capture actual inputs to fake daily and MDT models; another test exercises the public period-context builder. This does not establish clinical quality or AutoSleep superiority over Apple Watch. The code is a review candidate requiring maintainer approval under CONTRIBUTING.md; it has not changed the live installation. Oracle: tests/integration/test_autosleep_report_data.py.
+
+## Analytical AutoSleep home card — candidate 2026-11-22
+
+This patch is only for installations using direct AutoSleep. Without accepted AutoSleepDirect the legacy Oura card remains; a newer explicitly selected Oura source also retains legacy behavior. Oura-only or Apple-Watch-only installations do not need this extension. The Sleep and recovery card is on the home page `/`; its stable oura id is retained for compatibility.
+
+This is more than setup status. The existing daily model call receives coherent AutoSleep observations, descriptive means for the previous 7/30 days from AutoSleep only, per-field counts, and previous-day HRV/resting pulse with explicit dates and units. Unconfirmed units are not relabelled. Reported REM retains its Apple Sleep Stages through AutoSleep label. The model compares HRV only with earlier personal history from the same source. It describes observations without attributing awakenings, prognostic claims or medication and supplement advice. Alerts are limited to already configured thresholds.
+
+A bounded sleep-analysis paragraph is extracted from that same GP response after existing sanitizers. No model calls are added to report generation or page viewing. agent_reports_db stores a separate type in existing agent_reports with has_findings=0, schema version, source, evidence/context fingerprints and generation time. BEGIN IMMEDIATE serializes deduplication and insertion; the immutable record is its audit. Regeneration with changed clinical context creates a revision. This confirms generation, not delivery.
+
+The home page reads the cached paragraph through its owner and autoescapes it. Source and analysis dates are separate; changed sleep/HRV/history makes it outdated, and missing assessment means waiting. Freshness covers sleep/HRV/history, not every medical-record change between reports. GET does not ask a model to re-evaluate data. Optional persistence failure or missing markers does not block the main report, and the card does not claim assessment readiness.
+
+No schema migration or data replacement is needed. This candidate is not installed. New evidence and analysis wording may change medical conclusions, so maintainer review under CONTRIBUTING.md is required before acceptance. Engineering semantics come from larry.autosleep.v1; clinical quality and AutoSleep superiority are not claimed. User guide: [AutoSleep in analysis and on the home page](../how-to/autosleep_analysis.md).

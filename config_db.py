@@ -14,6 +14,7 @@ log = logging.getLogger(__name__)
 # Engineering batch limits; shared by schema seeds and runtime fallbacks.
 TASK_GUARD_BUDGET_SECONDS = 20.0
 TASK_GUARD_BREAKER_FAILURES = 3
+TASK_GUARD_UNJUDGED_WARN_SHARE = 0.5
 
 
 def default_visit_specialist() -> str:

@@ -12,6 +12,7 @@ lab_canon.py — нормализация имён аналитов к един�
 
 Публичный вход — normalize(name) -> canonical.
 """
+# INTENT: lab_canon_units — словарь анализов: имена и единицы канона.
 from __future__ import annotations
 import re
 
@@ -622,6 +623,33 @@ _SYNONYMS.update({
     "CMV_DNA": ["цитомегаловирус, cmv", "цитомегаловирус", "днк cmv", "cmv"],
 })
 
+# Англоязычный бланк (решение владельца 2026-12-21): 14 имён не сводились
+# ни к чему и ждали в очереди. Десять — новые написания известных аналитов, четыре —
+# новые аналиты. Отношения ЛПНП/ЛПВП и ТГ/ЛПВП — отдельные величины, не Chol_HDL_ratio.
+_SYNONYMS.update({
+    "Bicarbonate": ["bicarbonate", "бикарбонат", "бикарбонаты", "hco3", "hco3-"],
+    "Non_HDL": ["non hdl - cholesterol", "non-hdl cholesterol", "non hdl cholesterol",
+                "non-hdl-c", "холестерин не-лпвп", "холестерин, не входящий в лпвп"],
+    "LDL_HDL_ratio": ["ldl cholesterol/hdl cholesterol ratio", "ldl/hdl ratio",
+                      "ldl/hdl", "лпнп/лпвп"],
+    "TG_HDL_ratio": ["triglycerides/hdl cholesterol ratio", "triglycerides/hdl ratio",
+                     "tg/hdl ratio", "tg/hdl", "тг/лпвп"],
+    # Счёт ретикулоцитов: доля или абсолютное число, разводит единица (_DIMENSION_BY_UNIT).
+    "Reticulocytes": ["reticulocyte count", "reticulocytes", "ретикулоциты"],
+})
+_SYNONYMS["Albumin_Globulin_ratio"].append("albumin/globulin ratio")
+_SYNONYMS["Lp_a"].append("lipoprotein")   # «Lipoprotein (a)» после снятия скобок — как кириллическое «липопротеин»
+_SYNONYMS["Chol_HDL_ratio"].append("cholesterol/hdl cholesterol ratio")
+_SYNONYMS["HOMA_IR"].append("homa ir index")
+_SYNONYMS["Insulin"].extend(["insulin - fasting", "fasting insulin", "insulin, fasting"])
+_SYNONYMS["IgA_total"].extend(["immunoglobulin, iga", "immunoglobulin a", "iga total"])
+_SYNONYMS["Anti_Thyroglobulin"].extend(["anti - thyroglobulin antibody",
+                                        "anti-thyroglobulin antibody", "anti-tg"])
+_SYNONYMS["Anti_TPO"].extend(["anti - thyroid peroxidase antibody",
+                              "anti-thyroid peroxidase antibody"])
+_SYNONYMS["Anti_tTG_IgA"].extend(["anti - transglutaminase antibody, iga",
+                                  "anti-transglutaminase antibody iga", "anti-ttg iga"])
+
 # процентные/абсолютные суффиксы старого канона (NEUTRO_pct и т.п.)
 for _base, _can in [("neutro", "Neutrophils"), ("lympho", "Lymphocytes"),
                     ("mono", "Monocytes"), ("eos", "Eosinophils"), ("baso", "Basophils")]:
@@ -750,12 +778,15 @@ _TO_CONVENTIONAL = {
     "Cholesterol_Total": {"mmol/l": (38.67, "mg/dL")},
     "HDL":            {"mmol/l": (38.67, "mg/dL")},
     "LDL":            {"mmol/l": (38.67, "mg/dL")},
+    "Non_HDL":        {"mmol/l": (38.67, "mg/dL")},   # холестерин вне ЛПВП — множитель холестерина
+    "VLDL":           {"mmol/l": (38.67, "mg/dL")},   # холестерин в ЛПОНП — тот же множитель, что у LDL
     "Triglycerides":  {"mmol/l": (88.57, "mg/dL")},
     "Calcium":        {"mmol/l": (4.0, "mg/dL"), "mg/l": (0.1, "mg/dL")},
     "Calcium_ionized": {"mmol/l": (4.008, "mg/dL")},
     "Uric_acid":      {"umol/l": (1 / 59.48, "mg/dL")},
     "Creatinine":     {"umol/l": (1 / 88.4, "mg/dL")},
     "Urea":           {"mmol/l": (6.006, "mg/dL")},   # мочевина СИ→conventional (MW 60.06); граница _HARD Urea=(5,300) — мочевина-мг/дл, не BUN
+    "BUN":            {"mmol/l": (2.8014, "mg/dL")},   # азот мочевины: 2 атома N на молекулу (28.014), НЕ множитель Urea
     "Bilirubin_total": {"umol/l": (1 / 17.1, "mg/dL")},
     # 25-OH витамин D: 1 нг/мл = 2.496 нмоль/л (MW 400.6).
     # Референсы лабораторий могут различаться по политике достаточности;
@@ -823,7 +854,7 @@ def _norm_unit(unit: str) -> str:
                  ("клеток/грамм", "кл/г"), ("клеток/г", "кл/г"),
                  ("пмоль/л", "pmol/l"), ("нмоль/л", "nmol/l"),
                  ("пг/мл", "pg/ml"),                            # ДО пг
-                 ("ед/мл", "u/ml"), ("ед/л", "u/l"), ("ме/л", "iu/l"),
+                 ("ед/мл", "u/ml"), ("ед/л", "u/l"), ("ме/мл", "iu/ml"), ("ме/л", "iu/l"),
                  ("мм/ч", "mm/hr"), ("фл", "fl"), ("пг", "pg"),
                  ("гр/л", "g/l"), ("г/л", "g/l"), ("gr/l", "g/l"),
                  ("г/дл", "g/dl")):
@@ -1195,6 +1226,10 @@ DIMENSIONLESS = frozenset({
     "Chol_HDL_ratio",            # ОХ / ЛПВП
     "Atherogenic_index",         # (ОХ − ЛПВП) / ЛПВП — НЕ то же, что строкой выше: разница ровно 1
     "Albumin_Globulin_ratio",    # альбумин / глобулин
+    "LDL_HDL_ratio",             # ЛПНП / ЛПВП — обе в единицах холестерина, сокращаются
+    # ТГ / ЛПВП: число без единицы, НО зависит от шкалы входов (мг/дл даёт ≈2.3× больше,
+    # чем ммоль/л). Бланки печатают его в мг/дл-основе; ряд из СИ-бланка был бы несравним.
+    "TG_HDL_ratio",
     "NLR",                       # нейтрофилы / лимфоциты
     "HOMA_IR",                   # глюкоза · инсулин / 22.5
     "INR",                       # МНО — отношение к нормальной плазме
@@ -1276,6 +1311,7 @@ _DIMENSION_BY_UNIT = {
     # тот же класс, что Immature_granulocytes. Датчик единиц 2026-08-31 показывал их
     # как «несходимость единиц» — а сходиться им и не положено.
     "NRBC": (("abs", "pct"), lambda ul: "pct" if "%" in ul else "abs"),
+    "Reticulocytes": (("abs", "pct"), lambda ul: "pct" if "%" in ul else "abs"),
     # Электрофорез белков (решение владельца 2026-08-14: дом фракций — КАНОН,
     # датчик сумм переучен читать оба дома). Бланк печатает каждую фракцию
     # дважды — доля (%) и масса (г/л); разводит только единица — тот же класс,

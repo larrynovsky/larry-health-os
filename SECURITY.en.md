@@ -1,4 +1,4 @@
-<!-- translation-of: SECURITY.md sha256:57820b0d14ac -->
+<!-- translation-of: SECURITY.md sha256:1286efd9592c -->
 **English** · [Русский](SECURITY.md)
 
 # SECURITY POLICY: Larry Health OS
@@ -272,6 +272,19 @@ Radicale in the container (phone Reminders after the 30.09 move) is a tailnet-on
 ### SEC-54: Withings secrets were missing from the SECRET_SCOPE registry (06.10–15.10)
 
 Three files (`withings_client_id`, `withings_client_secret`, `withings_oauth.json`) were placed on Studio on 06.10 but not declared in `secrets_paths.SECRET_SCOPE`. The "registry vs directories" sensor reported the mismatch every night. Fix: entries added with scope `tenant` (as for Oura); the reader in `withings_api._client()` now uses literal paths (an f-string hid the names from `check_contracts`); a unit test runs the real sensor on synthetic tmp directories (live secrets are not read, §19–20).
+
+---
+
+### SEC-55: REMOVED 02.12 (probe closed, code and test deleted) — feat(hae_ingest) — a one-off header probe in the log (until 2026-12-02T10:30:00 UTC, WARNING level) explicitly excludes Authorization, X-API-Key and automation-name: the log gets only the names of all headers and the sanitized values of two allowed keys (automation-period, automation-aggregation); tests confirm no secrets in the output.
+
+---
+
+### SEC-56: The one-off HAE header probe (_log_header_shape) and its test are removed; the probe is closed. Receiver logs for 29.11–02.12 keep only header names and the automation-period / automation-aggregation values; no secrets reached the log (SEC-55 removed).
+
+---
+
+### SEC-57: agent_mail_bridge — data guard for agents of another owner
+Letters carrying health data (kind != "notice") addressed to an agent of another owner are blocked by the bridge and get the refusal `foreign_data`, unless the tenant's owner has explicitly listed the address in `data_to_foreign` (private/agent_mail.yaml). Service replies (kind=notice) pass without restriction. A request without the `kind` field is treated as a letter with data.
 
 ---
 

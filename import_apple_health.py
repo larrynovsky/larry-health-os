@@ -9,14 +9,14 @@ Saves aggregated daily summaries to:
   ~/iCloud/health/data/daily_metrics/YYYY-MM-DD.json
 """
 
-from _time_inject import get_today  # seam
+from _time_inject import get_today, get_utcnow  # seam
 import json
 import os
 import shutil
 import sys
 import glob
 import logging
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 from pathlib import Path
 from collections import defaultdict
 
@@ -116,6 +116,7 @@ def aggregate_metric_by_day(metric_name, entries, daily):
                     "sleepStart": entry.get("sleepStart"),
                     "sleepEnd": entry.get("sleepEnd"),
                     "totalSleep": round(total, 3),
+                    "_source": "AppleHealth",
                     # Отсутствие поля нельзя превращать в измеренный ноль:
                     # источник может вообще не измерять стадии сна.
                     # Нет поля → None, иначе корреляции получат вымышленные данные.
@@ -358,7 +359,7 @@ def aggregate_metric_by_day(metric_name, entries, daily):
                 bucket["met_avg"] = round(sum(s) / len(s), 2)
 
 
-def process_hae_json(filepath):
+def process_hae_json(filepath, *, export_context=None):
     """
     Parse a Health Auto Export JSON file.
     Returns dict[date_str → daily_summary].
@@ -367,7 +368,22 @@ def process_hae_json(filepath):
     with open(filepath, encoding="utf-8") as f:
         data = json.load(f)
 
+    import hashlib
+    import math
+    import re
+    from hae_snapshot_policy import (ExportContext, INPUT_METRICS, describe_day,
+                                     normalise_period, normalise_aggregation)
+    context_path = Path(str(filepath) + ".context")
+    if export_context is None and context_path.exists():
+        export_context = json.loads(context_path.read_text(encoding="utf-8"))
+    supplied = export_context or {}
+    stamp = supplied.get("received_at") or get_utcnow().replace(tzinfo=timezone.utc).isoformat()
+    reference = date.fromisoformat(supplied["reference_day"]) if supplied.get("reference_day") else get_today()
+    context = ExportContext(normalise_period(supplied.get("period")),
+                            normalise_aggregation(supplied.get("aggregation")), stamp, reference,
+                            hashlib.sha256(json.dumps(data, sort_keys=True, allow_nan=False).encode()).hexdigest())
     daily = {}
+    shapes = {}
     metrics = data.get("data", {}).get("metrics", [])
     log.info(f"  Found {len(metrics)} metrics")
 
@@ -375,6 +391,19 @@ def process_hae_json(filepath):
         name = metric.get("name", "")
         entries = metric.get("data", [])
         aggregate_metric_by_day(name, entries, daily)
+        if name in INPUT_METRICS:
+            key, unit = INPUT_METRICS[name]
+            for entry in entries:
+                day = parse_hae_date(entry.get("date"))
+                if day is None:
+                    continue
+                shape = shapes.setdefault(str(day), {}).setdefault(key, {"count": 0, "midnight": True, "unit_ok": True})
+                shape["count"] += 1
+                shape["midnight"] &= bool(re.fullmatch(r"\d{4}-\d{2}-\d{2} 00:00:00 [+-]\d{4}", str(entry.get("date", ""))))
+                shape["unit_ok"] &= metric.get("units") == unit
+                value = entry.get("totalSleep") if key == "sleep" else entry.get("qty")
+                shape["unit_ok"] &= (isinstance(value, (int, float)) and not isinstance(value, bool)
+                                     and math.isfinite(value) and value >= 0)
 
     # clean up helper sample arrays from output
     _sample_keys = [
@@ -388,6 +417,9 @@ def process_hae_json(filepath):
         for k in _sample_keys:
             bucket.pop(k, None)
 
+    if daily:
+        for ds, bucket in daily.items():
+            bucket["_hae_export"] = describe_day(ds, bucket, shapes.get(ds, {}), context, min(daily))
     return daily
 
 
@@ -450,52 +482,17 @@ def parse_hae_workouts(payload: dict) -> list[dict]:
     return out
 
 
-def hae_rest_dir() -> Path:
-    """Каталог провенанса пакетов HAE, принятых по REST (/hae/ingest), — для ночного сторожа.
-    Тот же путь, что dashboard_routers.api_hae_ingest._REST_DIR; совпадение держит тест
-    test_temp_guards::test_rest_dir_matches_ingest (приём импортирует этот модуль лениво)."""
-    return Path(os.environ.get("HEALTH_DATA_DIR", str(Path.home() / "health"))) / "data" / "hae_rest"
-
-
-def hae_packet_ts(name: str):
-    """Время приёма пакета (UTC) из имени файла HealthAutoExport-REST-YYYYmmddTHHMMSS.json."""
-    from datetime import timezone
-    try:
-        return datetime.strptime(name.rsplit("-", 1)[-1][:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
-    except ValueError:
-        return None
-
-
-# Сторож автоматизации «Workouts» (решение владельца 12.11, нить temp-guards). Прямое
-# «тренировок нет N дней» врало бы: человек может просто не тренироваться. Опора другая —
-# приложение Oura кладёт каждую свою прогулку в Apple Health, и автоматизация присылает её
-# копию. Тишина = Oura записал тренировку, соседняя автоматизация «метрики» с тех пор
-# отработала не меньше SIBLING_RUNS раз, а пакета тренировок после этой тренировки нет.
-# Замер 12.11: пакеты тренировок и метрик идут вперемешку в одном фоновом запуске телефона
-# (02:48 W, 02:50 M, 02:53 M, 03:07 W, 03:09 M), задержка копии 0.6–10.7 ч. Счёт по запускам
-# соседа, а не по часам: телефон без сети молчит целиком — это не поломка этой автоматизации.
-# Запуск = час (UTC) с пакетами метрик: внутри одного запуска W может прийти после двух M
-# (03:07 после 02:50 и 02:53), поэтому два пакета одного часа — один запуск, не два.
-SIBLING_RUNS = 2
-
-
-def workouts_automation_state(workout_pkts: list, metric_pkts: list, oura_ends: list) -> dict:
-    """Чистая функция. workout_pkts/metric_pkts — времена пакетов (UTC, aware), oura_ends —
-    окончания тренировок Oura (aware). state: not_configured | ok | silent."""
-    if not workout_pkts:
-        return {"state": "not_configured"}
-    first = min(workout_pkts)
-    for end in sorted(e for e in oura_ends if e > first):
-        if any(w > end for w in workout_pkts):
-            continue
-        runs = len({m.replace(minute=0, second=0, microsecond=0) for m in metric_pkts if m > end})
-        if runs >= SIBLING_RUNS:
-            return {"state": "silent", "oura_end": end, "metric_runs_after": runs,
-                    "last_workouts_packet": max(workout_pkts)}
-    return {"state": "ok", "last_workouts_packet": max(workout_pkts)}
-
-
 def save_daily_summaries(daily, mode="merge"):
+    """Serialize the JSON→SQLite commit path across ingest/dashboard/CLI writers."""
+    import fcntl
+    HEALTH_DATA.mkdir(parents=True, exist_ok=True)
+    with (HEALTH_DATA / ".hae-snapshot.lock").open("a") as lock:
+        os.chmod(lock.name, 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _save_daily_summaries(daily, mode)
+
+
+def _save_daily_summaries(daily, mode="merge"):
     """
     Save daily summaries to HEALTH_DATA/YYYY-MM-DD.json.
     mode='merge': merge with existing file (new data wins on key conflicts)
@@ -510,6 +507,10 @@ def save_daily_summaries(daily, mode="merge"):
         if not summary:
             continue
         incoming_summary = dict(summary)
+        from hae_snapshot_policy import PROTECTED, merge_day
+        previous = json.loads((HEALTH_DATA / f"{ds}.json").read_text()) if (HEALTH_DATA / f"{ds}.json").exists() else {}
+        guarded = "_hae_export" in incoming_summary or "_hae_quality" in incoming_summary or "_hae_quality" in previous
+        protected = merge_day(previous, incoming_summary, ds) if guarded else None
         out_path = HEALTH_DATA / f"{ds}.json"
         if mode == "merge" and out_path.exists():
             with open(out_path) as f:
@@ -534,6 +535,11 @@ def save_daily_summaries(daily, mode="merge"):
                         filtered.pop(k, None)
             existing.update(filtered)
             summary = existing
+        if protected is not None:
+            summary = dict(summary)
+            for key in PROTECTED | {"_hae_export", "_hae_quality", "_hae_unverified", "_hae_receipts"}:
+                summary.pop(key, None)
+            summary.update(protected)
         # Атомарная запись: temp в той же директории (same filesystem)
         tmp_path = HEALTH_DATA / f".tmp_{ds}.json"
         try:
@@ -549,7 +555,8 @@ def save_daily_summaries(daily, mode="merge"):
             from health_db import upsert_metrics_from_json as _upsert
             _upsert(ds, incoming_summary, source="AppleHealth")
         except Exception as e:
-            log.warning(f"  sqlite upsert {ds}: {e}")
+            log.error("HAE SQLite write failed date=%s type=%s", ds, type(e).__name__)
+            raise
 
         saved += 1
     log.info(f"Saved {saved} daily summaries to {HEALTH_DATA}")

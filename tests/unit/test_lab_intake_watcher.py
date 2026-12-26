@@ -324,6 +324,41 @@ def test_long_pdf_refused_once_without_partial_staging(env, monkeypatch):
         assert c.execute("SELECT COUNT(*) FROM lab_results_staging").fetchone()[0] == 0
 
 
+def test_21_page_pdf_is_read_whole_and_keeps_pulse(env, monkeypatch):
+    """Бланк на 21 страницу (случай владельца 2026-12-20) читается весь, и служба отмечается живой
+    на каждой странице. Мутации: вернуть предел 20; убрать on_page. Значения выдуманы."""
+    hdb, w, _ = env
+    import fitz
+    lr = w.lab_backfill.lab_recognizer
+    inbox = w._incoming(); inbox.mkdir(parents=True, exist_ok=True)
+    p = inbox / "long.pdf"
+    with fitz.open() as doc:
+        for _ in range(21):
+            doc.new_page()
+        doc.save(str(p))
+    _age(p, 999)
+    monkeypatch.setattr(lr.hai_core, "get_model", lambda role: role)
+    calls, stale = [], []
+
+    def vision(image, prompt, model):
+        stale.append(time.time() - w.heartbeat_path().stat().st_mtime > 500)
+        _age(w.heartbeat_path(), 999)          # страница «читалась» дольше порога живости
+        calls.append(model)
+        page = (len(calls) + 1) // 2
+        return [{"canonical_name": None, "raw_name": f"Analyte {page}", "value": float(page),
+                 "unit": "mg/dL", "date": "2031-05-20"}]
+    monkeypatch.setattr(lr, "_vision_call", vision)
+    told = []
+    monkeypatch.setattr(w.notify, "notify", lambda msg, **k: told.append(msg) or "telegram")
+    w.process_once()
+    assert len(calls) == 42 and not p.with_suffix(".pdf.failed").exists()
+    # первый проход каждой страницы видит свежий пульс (второй идёт сразу после состаривания)
+    assert not any(stale[0::2])
+    with hdb.get_conn() as c:
+        pages = [r[0] for r in c.execute("SELECT DISTINCT page FROM lab_results_staging ORDER BY page")]
+    assert pages == list(range(1, 22))
+
+
 def test_undelivered_person_result_leaves_fault_without_retry_spam(env, monkeypatch):
     _, w, _ = env
     inbox = w._incoming(); inbox.mkdir(parents=True, exist_ok=True)

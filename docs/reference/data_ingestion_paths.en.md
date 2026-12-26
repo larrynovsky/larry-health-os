@@ -73,8 +73,11 @@ posting to the same `POST /hae/ingest` with the same token. A workouts packet ca
 `workouts` with `source='AppleHealth'`. The Oura app itself writes its workouts into
 Apple Health — such records (source `com.ouraring.*`) are skipped, they arrive through the
 Oura API. Energy in kJ is converted to kcal; the device name is not stored.
-Watcher `integrity_tests.check_hae_workouts_automation` (since 2026-11-12): Oura recorded a workout,
-the metrics automation has run in two different hours since, and no workouts packet came → WARN.
+Sync of the workouts automation is not judged by workouts: with no new workouts the
+Workouts automation sends nothing (empty workouts packets: 0 of 538, measured 2026-12-06),
+and absence of workouts is never an alarm (owner decision 2026-12-06). Stream sync is guarded by
+`import_watchdog.py` via the `last_import_apple_health` mark (conit limit 30 h). The watcher
+`check_hae_workouts_automation` (2026-11-12 … 2026-12-06) is removed.
 Oracle: `tests/unit/test_activity_temp.py`.
 
 ## Oura: workout duration and temperature (since 2026-11-11)

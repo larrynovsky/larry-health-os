@@ -314,3 +314,27 @@ def test_строка_без_единицы_не_затирает_канон_с_
     with db.get_conn() as c:
         ldl = c.execute("SELECT value, unit FROM lab_results WHERE test_name='LDL'").fetchall()
     assert [(r["value"], r["unit"]) for r in ldl] == [(120.0, "mg/dL")], ldl
+
+
+def test_unit_not_converging_with_history_waits_for_review(db):
+    """Решение владельца 2026-12-21: единица без правила пересчёта, расходящаяся с
+    историей аналита, не едет в канон — строка ждёт ревью, остальные едут."""
+    import lab_promote
+    with db.get_conn() as c:
+        c.execute("INSERT INTO lab_results(date,source,test_name,value,unit,specimen) "
+                  "VALUES('2024-01-05','doc:old.pdf','VLDL',15.0,'mg/dL','blood')")
+        c.execute("INSERT INTO lab_results_staging(run_id,extractor_version,source_file,date,panel,"
+                  "canonical_name,raw_name,value,value_agreement,review_status,unit) "
+                  "VALUES('r2','v','lab_b.pdf','2025-04-01','lipids','VLDL','VLDL',"
+                  "0.4,'agree','auto','mmol/L')")
+        c.commit()
+    import lab_canon
+    rules = dict(lab_canon._TO_CONVENTIONAL)
+    lab_canon._TO_CONVENTIONAL.pop("VLDL")          # значения выдуманы; правило снято
+    try:
+        r = lab_promote.plan("r2", None, execute=False)
+        assert r["promote"] == 0 and r["blocked"] == 1
+    finally:
+        lab_canon._TO_CONVENTIONAL.clear(); lab_canon._TO_CONVENTIONAL.update(rules)
+    r = lab_promote.plan("r2", None, execute=False)    # с правилом ммоль/л сходится → едет
+    assert r["promote"] == 1 and r["blocked"] == 0

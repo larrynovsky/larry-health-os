@@ -4087,6 +4087,8 @@ def _migrate_agent_mail():
             VALUES ('agent_mail.max_per_hour',6,'agent_mail','owner_2026-11-05');
         INSERT OR IGNORE INTO system_config(key,value_num,category,source)
             VALUES ('agent_mail.max_answers_per_hour',4,'agent_mail','agent-post_2026-11-05');
+        INSERT OR IGNORE INTO system_config(key,value_num,category,source)
+            VALUES ('agent_mail.notice_cooldown_hours',24,'agent_mail','assistant-partner_2026-12-12');
         """)
 
         # Адрес ассистента — данные установки, не код (08.11): is_owner() истинно у ЛЮБОЙ
@@ -4137,7 +4139,8 @@ def _migrate_patient_profile_and_config():
         conn.execute("""INSERT OR IGNORE INTO system_config
                         (key, value_num, category, source)
                         VALUES ('tasks.guard_timeout_seconds', 2.0, 'tasks', 'task_guard')""")
-        from config_db import TASK_GUARD_BUDGET_SECONDS, TASK_GUARD_BREAKER_FAILURES
+        from config_db import (TASK_GUARD_BUDGET_SECONDS, TASK_GUARD_BREAKER_FAILURES,
+                               TASK_GUARD_UNJUDGED_WARN_SHARE)
         conn.execute("""INSERT OR IGNORE INTO system_config
                         (key, value_num, category, source)
                         VALUES ('tasks.guard_budget_seconds', ?, 'tasks', 'task_guard')""",
@@ -4146,6 +4149,10 @@ def _migrate_patient_profile_and_config():
                         (key, value_num, category, source)
                         VALUES ('tasks.guard_breaker_failures', ?, 'tasks', 'task_guard')""",
                      (TASK_GUARD_BREAKER_FAILURES,))
+        conn.execute("""INSERT OR IGNORE INTO system_config
+                        (key, value_num, category, source)
+                        VALUES ('tasks.guard_unjudged_warn_share', ?, 'tasks', 'task_guard')""",
+                     (TASK_GUARD_UNJUDGED_WARN_SHARE,))
         # Раздел строки профиля — префикс ключа. Если category потеряна,
         # её можно восстановить из ключа, не меняя содержимое записи.
         conn.execute("UPDATE patient_profile SET category = substr(key, 1, instr(key, '.') - 1) "
@@ -4908,7 +4915,7 @@ from consultations_db import (  # noqa: E402
 
 # ── Поток C (2026-06-27): домен tasks → tasks_db.py ──
 from tasks_db import (  # noqa: E402
-    lab_task_pairs, save_task, resolve_task, get_open_tasks, get_overdue_tasks, mark_task_sent,
+    guard_coverage, lab_task_pairs, save_task, resolve_task, get_open_tasks, get_overdue_tasks, mark_task_sent,
     get_unsent_assessment_tasks, get_unsent_tasks, get_task_by_tg_message,
     wake_snoozed_assessment_tasks,
     get_questions_needing_delivery, get_open_questions, get_tasks_known_to_person,
@@ -4925,6 +4932,7 @@ from memory_db import (  # noqa: E402
 # ── Поток C (2026-06-27): домен agent_reports → agent_reports_db.py ──
 from agent_reports_db import (  # noqa: E402
     save_agent_report, get_agent_report, get_reports_with_findings,
+    save_autosleep_analysis, get_autosleep_analysis,
 )
 
 
@@ -4947,6 +4955,7 @@ from labs_db import (  # noqa: E402
 from metrics_db import (  # noqa: E402
     get_day, get_window, get_stats, get_metric_percentiles, upsert_metrics_from_json, build_context,
     render_all_metrics, metric_columns, data_sources, temp_missing_runs,
+    get_autosleep_analysis_basis, get_autosleep_report_snapshot, get_autosleep_source_status, upsert_autosleep_session,
 )
 
 

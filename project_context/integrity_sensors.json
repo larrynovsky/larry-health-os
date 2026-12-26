@@ -28,8 +28,6 @@
     "check_cpic_canon_consistent",
     "check_cross_tenant_contamination",
     "check_daemons_alive",
-    "check_data_freshness",
-    "check_data_window",
     "check_db_integrity",
     "check_db_row_regression",
     "check_db_size",
@@ -136,7 +134,6 @@
     "check_symptom_prompt_discipline",
     "check_tasks_pipeline",
     "check_temporal_class_coverage",
-    "check_tenant_biometrics_freshness",
     "check_tenant_count_vs_silence_decision",
     "check_tenant_dbs_reachable",
     "check_threshold_names_reach_data",
@@ -1105,32 +1102,6 @@
         }
       ]
     },
-    "check_hae_workouts_automation": {
-      "harness": "plans/mutate_temp_guards_2026-11-12.sh",
-      "ran_at": "2026-11-12",
-      "mutations": [
-        {
-          "tag": "run-is-packet",
-          "statement": "запуск соседней автоматизации считается пакетом, а не часом — один сеанс телефона даёт два «запуска»",
-          "verdict": "ПОКРАСНЕЛ"
-        },
-        {
-          "tag": "copy-ignored",
-          "statement": "пакет тренировок после окончания тренировки Oura не снимает тревогу",
-          "verdict": "ПОКРАСНЕЛ"
-        },
-        {
-          "tag": "no-workout-alarm",
-          "statement": "тревога без тренировки Oura после первого пакета — человек просто не тренировался",
-          "verdict": "ПОКРАСНЕЛ"
-        },
-        {
-          "tag": "guard-unplugged",
-          "statement": "состояние «молчит» не превращается в предупреждение",
-          "verdict": "ПОКРАСНЕЛ"
-        }
-      ]
-    },
     "check_import_pulses_alive": {
       "harness": "plans/mutate_import_pulses_2026-11-14.sh",
       "ran_at": "2026-11-14",
@@ -1173,6 +1144,79 @@
         {
           "tag": "registry-orphan",
           "statement": "import-watchdog выпал из реестра производителей",
+          "verdict": "ПОКРАСНЕЛ"
+        }
+      ]
+    },
+    "check_vendor_formula_drift": {
+      "harness": "plans/mutate_structural_guard_sensors.sh",
+      "ran_at": "2026-11-22",
+      "mutations": [
+        {
+          "tag": "literal_threshold",
+          "statement": "Replace pair-specific historical quantile with fixed 0.5",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "disable_vendor",
+          "statement": "Remove vendor sensor nightly registration",
+          "verdict": "ПОКРАСНЕЛ"
+        }
+      ]
+    },
+    "check_task_guard_blindness": {
+      "harness": "plans/mutate_structural_guard_sensors.sh",
+      "ran_at": "2026-11-22",
+      "mutations": [
+        {
+          "tag": "hide_writer",
+          "statement": "Omit bypass source IDs from the warning",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "disable_guard",
+          "statement": "Remove task guard sensor nightly registration",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "overwrite_manual",
+          "statement": "Replace INSERT OR IGNORE with INSERT OR REPLACE for warning share",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "ignore_local_time",
+          "statement": "Treat naive local journal timestamps as UTC and miss a recent pair",
+          "verdict": "ПОКРАСНЕЛ"
+        }
+      ]
+    },
+    "check_tenant_oura_sync": {
+      "harness": "plans/mutate_oura_sync_2026-12-06.sh",
+      "ran_at": "2026-12-06",
+      "mutations": [
+        {
+          "tag": "no-threshold",
+          "statement": "порог не судится — устаревшая метка своего тенанта молчит",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "sibling-fails",
+          "statement": "сиблинг краснит ночной прогон владельца (FAIL вместо WARN)",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "machine-clock",
+          "statement": "«сейчас» с часов машины, а не из модуля (§20)",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "no-mark-silent",
+          "statement": "нет метки синхронизации — молчание",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "events-not-sync",
+          "statement": "судят последнюю ночь с данными, а не метку синхронизации (старое поведение)",
           "verdict": "ПОКРАСНЕЛ"
         }
       ]
@@ -1229,7 +1273,8 @@
       "check_unrepeated_draw_not_swamping",
       "check_visual_verdict_rate",
       "check_watched_problems_reach_review",
-      "check_weekly_digest_delivered"
+      "check_weekly_digest_delivered",
+      "check_task_guard_blindness"
     ],
     "data": [
       "check_assessments_freshness",
@@ -1252,8 +1297,6 @@
       "check_constitutions_trigger_alive",
       "check_core_metrics",
       "check_cpic_canon_consistent",
-      "check_data_freshness",
-      "check_data_window",
       "check_db_integrity",
       "check_db_row_regression",
       "check_doc_classifier_seeded",
@@ -1266,7 +1309,6 @@
       "check_glossary_targets_known",
       "check_gp_schedule",
       "check_hae_arrivals_have_owner",
-      "check_hae_workouts_automation",
       "check_import_pulses_alive",
       "check_lab_canon_health",
       "check_lab_class_verdicts_complete",
@@ -1318,7 +1360,6 @@
       "check_survivorship_agent_freshness",
       "check_tasks_pipeline",
       "check_temporal_class_coverage",
-      "check_tenant_biometrics_freshness",
       "check_tenant_dbs_reachable",
       "check_threshold_names_reach_data",
       "check_threshold_source_is_document",
@@ -1329,7 +1370,9 @@
       "check_unresolved_evaluations",
       "check_urine_name_convention",
       "check_visual_orphans",
-      "check_wellness_genome_sync"
+      "check_wellness_genome_sync",
+      "check_vendor_formula_drift",
+      "check_tenant_oura_sync"
     ],
     "system": [
       "check_arbiter_liveness",

@@ -330,3 +330,22 @@ def test_материал_берётся_из_колонки_а_не_из_еди
     assert all(x in txt for x in shown), (shown, txt)
     # многоматериальный аналит разведён ПО КОЛОНКЕ, а не по единице
     assert "[urine]" in txt and "[blood]" in txt, txt
+
+
+@pytest.mark.parametrize("canon,value,lo,hi,exp", [
+    # значения выдуманы; BUN и Urea при одном ммоль/л обязаны дать РАЗНЫЕ мг/дл
+    ("BUN", 5.0, 3.0, 8.0, (14.007, 8.4042, 22.4112)),
+    ("VLDL", 0.5, 0.0, 1.0, (19.335, 0.0, 38.67)),
+])
+def test_bun_vldl_mmol_share_scale_with_history(canon, value, lo, hi, exp):
+    """История обоих в мг/дл; без правила бланк в ммоль/л ложился рядом ложным падением (2026-12-20)."""
+    assert lab_canon.to_conventional(canon, value, "mmol/L") == (exp[0], "mg/dL")
+    assert lab_canon.to_conventional_range(canon, lo, hi, "ммоль/л") == exp[1:]
+    assert lab_canon.to_conventional(canon, exp[0], "mg/dL") == (exp[0], "mg/dL")
+
+
+def test_cyrillic_iu_per_ml_is_same_unit():
+    """МЕ/мл и IU/mL — одна единица: иначе гейт дрейфа единиц промоута держал бы
+    антитела русского бланка рядом с англоязычной историей (2026-12-21)."""
+    assert lab_canon._norm_unit("МЕ/мл") == lab_canon._norm_unit("IU/mL") == "iu/ml"
+    assert lab_canon.unit_convergence_gaps({"Anti_TPO": {"МЕ/мл", "IU/mL"}}) == []

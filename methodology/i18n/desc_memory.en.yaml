@@ -34,6 +34,9 @@
 046d4b4f795d:
   ru: 'visual-intake: срок жизни разбора работает'
   en: 'visual-intake: parse lifetime is working'
+04da15c4e3c6:
+  ru: формулы вендора сохраняют связь
+  en: vendor formulas retain their link
 050f2cba8a1e:
   ru: открытые проблемы описаны простыми словами
   en: open issues are described in plain language
@@ -94,9 +97,6 @@
 0d0c37aeedfa:
   ru: hai_context — контекст-блоки, tool execution, smart context.
   en: hai_context — context blocks, tool execution, smart context.
-0d6122bd544f:
-  ru: Биометрия свежа У КАЖДОГО тенанта, а не только у владельца.
-  en: Biometrics are fresh for EVERY tenant, not only for the owner.
 0da918ab66e8:
   ru: 'Чистая/тестируемая: какие ветки нитей старше grace_h НЕ доехали сюда.'
   en: 'Pure/testable: which thread branches older than grace_h have NOT arrived here.'
@@ -385,9 +385,6 @@
 2b3c28c69af0:
   ru: Последний literature_search покрывает последний плановый запуск по живому плисту
   en: The latest literature_search covers the latest scheduled run against the live plist
-2b98ec40f2f5:
-  ru: 'Автоматизация HAE «Workouts» жива (решение владельца 12.11, нить temp-guards): Oura записал'
-  en: 'HAE Workouts automation is alive (owner decision 12.11, thread temp-guards): Oura has recorded'
 2b9d8a2d6bba:
   ru: 'Открытые вопросы, на которые НЕКУДА ответить: нет обратного адреса.'
   en: 'Open questions with nowhere to reply: no return address.'
@@ -583,9 +580,6 @@
 3ea76370fc06:
   ru: реестр производителей полон (context_gate_orphan)
   en: producer registry is complete (context_gate_orphan)
-3ee2fd4fe2d8:
-  ru: Каталог провенанса пакетов HAE, принятых по REST (/hae/ingest), — для ночного сторожа.
-  en: Provenance catalog of HAE packets received via REST (/hae/ingest) — for the night watchdog.
 3fc5755139e9:
   ru: 'Принять ответ на задачу-вопрос: закрыть задачу и доставить ответ потребителям.'
   en: 'Accept an answer to a question-task: close the task and deliver the answer to consumers.'
@@ -742,9 +736,6 @@
 4e875ed12f0e:
   ru: 'W5K-A2 (2026-05-14): follow next_token пагинацию до конца.'
   en: 'W5K-A2 (2026-05-14): follow next_token pagination to the end.'
-4ebacfde8f93:
-  ru: из последних 7 дней должно быть данных >= N
-  en: data from the last 7 days must be >= N
 4ee402158335:
   ru: REM-сон ночью
   en: REM sleep at night
@@ -757,9 +748,6 @@
 4f70eeefca92:
   ru: регрессия числа строк vs бэкап
   en: regression of row count vs backup
-4f746daa0582:
-  ru: 'биометрия свежа у каждого тенанта (producer: oura-import.partner)'
-  en: 'biometrics are fresh for every tenant (producer: oura-import.partner)'
 4fe3a56c313c:
   ru: Текст карточки предложения — ПРОСТОЙ текст, без разметки. Один дом для outbox и /report.
   en: Proposal card text — PLAIN text, no markup. Single home for outbox and /report.
@@ -1138,15 +1126,9 @@
 75d7d2392861:
   ru: 'Возвращает {rsid: genotype} для списка rsID.'
   en: 'Returns {rsid: genotype} for a list of rsIDs.'
-76357e2cbde9:
-  ru: Чистая функция. workout_pkts/metric_pkts — времена пакетов (UTC, aware), oura_ends —
-  en: Pure function. workout_pkts/metric_pkts — packet times (UTC, aware), oura_ends —
 7675343665f0:
   ru: '§9: единственный рантайм-источник клинической нормы — таблица absolute_thresholds.'
   en: '§9: the sole runtime source of clinical norms is the absolute_thresholds table.'
-7676f99ec855:
-  ru: автоматизация тренировок HAE жива
-  en: HAE workout automation is alive
 7681d3f9fa71:
   ru: 'Блокировки гарда не молчат: счётчик за сутки виден человеку.'
   en: 'Guard blocks are not silent: the daily counter is visible to a human.'
@@ -1273,6 +1255,9 @@
 8053c887d9fb:
   ru: Перезаписывает раздел МОДУЛЬНЫЙ РЕЕСТР в ARCH_SNAPSHOT.md между GEN-маркерами.
   en: Overwrites the MODULE REGISTRY section in ARCH_SNAPSHOT.md between GEN markers.
+805a9ff872ec:
+  ru: теневой сторож задач не ослеп
+  en: shadow task watcher has not gone blind
 81b75ad19a3b:
   ru: История снимков короче календаря → её подчистили или файл пересоздали.
   en: Snapshot history is shorter than the calendar → it was trimmed or the file was recreated.
@@ -1294,6 +1279,9 @@
 82b712388c16:
   ru: 'Вывод документа приёма для медкарты: от раздела «Summary/Impression/Conclusion/Заключение»'
   en: 'Render the intake document for the medical record: starting from the Summary/Impression/Conclusion section.'
+82b9dfa8ee21:
+  ru: Синхронизация Oura у каждого тенанта (решение владельца 06.12; §14, абзац «датчик потока
+  en: Oura sync at each tenant (owner decision 06.12; §14, paragraph «flow sensor»
 82ea9672754b:
   ru: Импортирует pending_labs JSON в lab_results после Telegram-подтверждения.
   en: Imports pending_labs JSON into lab_results after Telegram confirmation.
@@ -1411,6 +1399,9 @@
 910687e9d94f:
   ru: DDL «дата лечения меняется только через log_repair» — один дом текста триггеров (§20).
   en: DDL «treatment date changes only via log_repair» — single trigger text home (§20).
+91aecfa97e8d:
+  ru: Последние N отчётов агента; повторы одной даты — новые created_at/id первыми.
+  en: Last N agent reports; duplicates of the same date — newest created_at/id first.
 924d30534bff:
   ru: 'weekly_digest: доставлен всем тенантам (понедельник)'
   en: 'weekly_digest: delivered to all tenants (Monday)'
@@ -1429,9 +1420,6 @@
 93a7e27ccaab:
   ru: build_context(yesterday) содержит данные
   en: build_context(yesterday) contains data
-93b1e86cd751:
-  ru: Время приёма пакета (UTC) из имени файла HealthAutoExport-REST-YYYYmmddTHHMMSS.json.
-  en: Packet receipt time (UTC) from filename HealthAutoExport-REST-YYYYmmddTHHMMSS.json.
 93eeb6874b24:
   ru: Помечает запись как 'уведомление отправлено' (ждём ответа пользователя).
   en: Marks a record as 'notification sent' (awaiting user reply).
@@ -1612,6 +1600,9 @@ a3df40912400:
 a41ae7f956b3:
   ru: Прогнозы протоколов оценивает код раз в неделю (check_hypothesis_evaluations). Если оценщик
   en: Protocol forecasts are evaluated by code once a week (check_hypothesis_evaluations). If the evaluator
+a42d957b262f:
+  ru: 'синхронизация Oura свежа у каждого тенанта (producer: oura-import, oura-import.partner)'
+  en: 'Oura sync is fresh at each tenant (producer: oura-import, oura-import.partner)'
 a4955f5d618f:
   ru: protocols_db.py — доменный модуль protocols.
   en: protocols_db.py — domain module protocols.
@@ -1813,6 +1804,9 @@ b4e7dbef334f:
 b4fb9a8e44d3:
   ru: Снимает протокол (status → retired).
   en: Retires a protocol (status → retired).
+b51f2f4470e8:
+  ru: 'Чистая: что из ждущего канона — затор, что придержал гейт, что спорит (night_repair 6697f4d6).'
+  en: 'Clean: what from pending canon — bottleneck, what the gate held back, what conflicts (night_repair 6697f4d6).'
 b53464ffc027:
   ru: свежесть genome_update_agent
   en: genome_update_agent freshness
@@ -1888,9 +1882,6 @@ bc8f61698cf4:
 bcd5a5d4f230:
   ru: Языки OCR тенанта для `tesseract -l` (system_config `ocr.languages`, вид «eng+rus»).
   en: Tenant OCR languages for `tesseract -l` (system_config `ocr.languages`), format e.g. «eng+rus».
-bd0d5d157fde:
-  ru: последние данные HRV не старше 48ч
-  en: latest HRV data not older than 48h
 bd2d805f6279:
   ru: промоут не стоит (очередь staging движется)
   en: promote is not stalled (staging queue is moving)
@@ -2467,9 +2458,6 @@ f8211b973fbd:
 f83733101323:
   ru: Проблемы и протоколы с просроченным review_date.
   en: Issues and protocols with an expired review_date.
-f8625ffb2b8b:
-  ru: Последние N отчётов агента.
-  en: Last N agent reports.
 f9130fb17130:
   ru: Последние N строк таблицы CHANGELOG.md для контекста.
   en: Last N rows of the CHANGELOG.md table for context.

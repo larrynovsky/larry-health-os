@@ -1,25 +1,22 @@
 """Нить temp-guards (решения владельца 12.11): порог температуры живёт в таблице порогов,
-два сторожа тихой пропажи — «сон есть, градусов нет» и «автоматизация тренировок HAE молчит».
+сторож тихой пропажи «сон есть, градусов нет». Сторож «автоматизация тренировок HAE молчит» снят
+06.12 (решение владельца): датчик потока судит синхронизацию, а не наличие тренировок.
 
 Что краснеет, если вернуть старое:
 - уровень перцентиля снова литерал в коде → test_level_comes_from_table (95 и 97.5 дают разный ответ);
 - параметров нет в таблице, а сигнал молчит без звука → test_missing_params_are_loud;
 - сторож температуры не считает серии → test_runs_*; не подключён → test_check_temperature_warns;
-- сторож тренировок путает «не тренировался» с поломкой или один запуск телефона с двумя →
-  test_automation_*; не подключён → test_check_workouts_warns.
 Данные выдуманы.
 """
 from __future__ import annotations
 
-import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
 import pytest
 
 from tests.unit.test_activity_temp import seed_temp_params
 
 pytestmark = pytest.mark.unit
-UTC = timezone.utc
 
 
 def _history(db, target, values):
@@ -70,73 +67,3 @@ def test_check_temperature_warns(db, monkeypatch):
                              temp_deviation=None if i in (1, 2, 3, 10) else 0.1)
     assert I.check_temperature_arrives() == (3, 1)
     assert any("температура ночью не приходит" in g for g in got)
-
-
-def _t(h, d=12):
-    return datetime(2040, 11, d, h, 0, tzinfo=UTC)
-
-
-def test_automation_not_configured():
-    import import_apple_health as ia
-    assert ia.workouts_automation_state([], [_t(3)], [_t(1)])["state"] == "not_configured"
-
-
-def test_automation_ok_when_copy_arrived():
-    import import_apple_health as ia
-    st = ia.workouts_automation_state([_t(1, 11), _t(5)], [_t(6), _t(9)], [_t(2)])
-    assert st["state"] == "ok"
-
-
-def test_automation_silent_after_two_sibling_runs():
-    import import_apple_health as ia
-    st = ia.workouts_automation_state([_t(1, 11)], [_t(5), _t(9)], [_t(2)])
-    assert st["state"] == "silent" and st["metric_runs_after"] == 2
-
-
-def test_one_phone_run_is_not_two():
-    """Две выгрузки метрик в одном часу — один запуск телефона: тренировки могут прийти следом."""
-    import import_apple_health as ia
-    m = [_t(5).replace(minute=2), _t(5).replace(minute=9)]
-    assert ia.workouts_automation_state([_t(1, 11)], m, [_t(2)])["state"] == "ok"
-
-
-def test_no_workout_no_alarm():
-    """Нет тренировок Oura — ждать копий нечего: не тренировался ≠ поломка."""
-    import import_apple_health as ia
-    assert ia.workouts_automation_state([_t(1, 11)], [_t(5), _t(9)], [])["state"] == "ok"
-
-
-def test_rest_dir_matches_ingest(monkeypatch, tmp_path):
-    pytest.importorskip("fastapi")
-    monkeypatch.setenv("HEALTH_DATA_DIR", str(tmp_path))
-    import importlib
-    import import_apple_health as ia
-    from dashboard_routers import api_hae_ingest
-    api = importlib.reload(api_hae_ingest)
-    try:
-        assert ia.hae_rest_dir() == api._REST_DIR
-    finally:
-        monkeypatch.undo()
-        importlib.reload(api_hae_ingest)
-
-
-def test_check_workouts_warns(db, monkeypatch, tmp_path):
-    import integrity_tests as I
-    import import_apple_health as ia
-    rest = tmp_path / "data" / "hae_rest"
-    rest.mkdir(parents=True)
-
-    def pkt(ts: datetime, kind: str):
-        body = {"data": {"workouts": [{"name": "Walk"}]} if kind == "W" else {"data": {"metrics": []}}}
-        (rest / f"HealthAutoExport-REST-{ts:%Y%m%dT%H%M%S}.json").write_text(json.dumps(body))
-    pkt(_t(1, 11), "W")
-    pkt(_t(5), "M")
-    pkt(_t(9), "M")
-    monkeypatch.setattr(ia, "hae_rest_dir", lambda: rest)
-    monkeypatch.setattr(I, "today", date(2040, 11, 12))
-    db.execute("INSERT INTO workouts (date, activity_type, start_time, end_time, duration_min, source) "
-               "VALUES ('2040-11-12','walking','2040-11-12T01:30:00+00:00','2040-11-12T02:00:00+00:00',30,'Oura')")
-    got = []
-    monkeypatch.setattr(I, "warn", lambda label, detail="": got.append(label))
-    assert I.check_hae_workouts_automation() == "silent"
-    assert got == ["автоматизация тренировок Health Auto Export молчит"]

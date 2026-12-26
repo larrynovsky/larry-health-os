@@ -70,18 +70,40 @@ async def hae_ingest(
     if not body:
         raise HTTPException(400, "пустое тело")
 
+    import json
+    import os
+    import uuid
+    from datetime import timezone
+    from hae_snapshot_policy import normalise_period, normalise_aggregation
     _REST_DIR.mkdir(parents=True, exist_ok=True)
-    ts = get_utcnow().strftime("%Y%m%dT%H%M%S")
-    fpath = _REST_DIR / f"HealthAutoExport-REST-{ts}.json"
-    fpath.write_bytes(body)
-
+    received = get_utcnow().replace(tzinfo=timezone.utc)
+    ts = received.strftime("%Y%m%dT%H%M%S")
+    fpath = _REST_DIR / f"HealthAutoExport-REST-{ts}-{uuid.uuid4().hex}.json"
+    headers = getattr(request, "headers", {})
+    export_context = {
+        "period": normalise_period(headers.get("automation-period")),
+        "aggregation": normalise_aggregation(headers.get("automation-aggregation")),
+        "received_at": received.isoformat(), "reference_day": str(get_today()),
+    }
+    # Preserve only whitelisted coverage metadata, never authorization or device/person names.
+    for target, payload in ((fpath, body), (Path(str(fpath) + ".context"), json.dumps(export_context).encode())):
+        temp = target.with_name("." + target.name + ".tmp")
+        try:
+            with temp.open("wb") as out:
+                os.chmod(temp, 0o600)
+                out.write(payload)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(temp, target)
+        finally:
+            temp.unlink(missing_ok=True)
     try:
         import import_apple_health as ia
-        daily = ia.process_hae_json(fpath)          # переиспользуем файловый парсер
+        daily = ia.process_hae_json(fpath, export_context=export_context)
         rows = ia.save_daily_summaries(daily, mode="merge")
-    except Exception as e:  # noqa: BLE001 — вернуть 400, не 500, чтобы HAE показал ошибку
-        log.error("hae_ingest: парсинг/запись упали: %s", e, exc_info=True)
-        raise HTTPException(400, f"не удалось обработать payload: {type(e).__name__}: {e}")
+    except Exception as exc:
+        log.error("hae_ingest processing failed type=%s", type(exc).__name__)
+        raise HTTPException(503, "data archived; canonical write not confirmed: " + type(exc).__name__)
 
     # Тренировки (11.11): у HAE отдельная автоматизация «Workouts» шлёт data.workouts сюда же.
     # До этого ключ лежал в файле и не читался — фитнес с часов не доходил до брифа.
@@ -123,8 +145,10 @@ async def hae_ingest(
 
     log.info("hae_ingest: %d дней, %d строк, тренировок %d, fresh=%s из %s",
              len(daily), rows, workouts_written, marked_fresh, fpath.name)
-    return {"ok": True, "days": len(daily), "rows_written": rows,
-            "workouts_seen": workouts_written, "marked_fresh": marked_fresh}
+    pending = sorted({key for item in daily.values() for key, meta in item.get("_hae_export", {}).items()
+                      if meta.get("state") not in {"complete_day", "day_to_date"}})
+    return {"ok": True, "days": len(daily), "rows_written": rows, "marked_fresh": marked_fresh,
+            "workouts_seen": workouts_written, "pending_complete_snapshot": pending}
 
 
 @router.post("/ecg")
@@ -161,3 +185,65 @@ async def hae_ecg(
 
     log.info("hae_ecg: %d записей получено, %d новых из %s", len(entries), inserted, fpath.name)
     return {"ok": True, "readings": len(entries), "inserted": inserted}
+
+
+@router.post("/autosleep")
+async def autosleep_ingest(request: Request, authorization: str | None = Header(None),
+                          x_api_key: str | None = Header(None, alias="X-API-Key")):
+    """Direct AutoSleep Shortcuts snapshots; use this tenant's existing ingest credential."""
+    _check_token(authorization, x_api_key)
+    import json
+    import os
+    import uuid
+    import sqlite3
+    from datetime import timezone
+    from autosleep_payload import parse_snapshot
+    import metrics_db
+    size = 0
+    chunks = []
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > 65536:
+            raise HTTPException(413, 'snapshot exceeds 64 KiB')
+        chunks.append(chunk)
+    received = get_utcnow().replace(tzinfo=timezone.utc)
+    try:
+        payload = json.loads(b''.join(chunks))
+        fallback_timezone = None
+        if isinstance(payload, dict) and payload.get('timezone') in (None, ''):
+            from location_signal import tenant_timezone
+            fallback_timezone = tenant_timezone()
+        session = parse_snapshot(payload, received_at=received, fallback_timezone=fallback_timezone)
+    except json.JSONDecodeError:
+        log.warning('autosleep snapshot rejected reason=invalid_json')
+        raise HTTPException(422, 'invalid AutoSleep JSON') from None
+    except (ValueError, TypeError) as exc:
+        reason = str(exc)
+        if not reason or any(c not in 'abcdefghijklmnopqrstuvwxyz_' for c in reason):
+            reason = 'invalid_snapshot'
+        log.warning('autosleep snapshot rejected reason=%s', reason)
+        raise HTTPException(422, 'invalid AutoSleep snapshot; check dates, timezone and duration') from None
+    if session is None:
+        return dict(ok=True, status='no_sleep', canonical_updated=False)
+    directory = _DATA / 'autosleep_direct'
+    try:
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        destination = directory / (uuid.uuid4().hex + '.json')
+        # Archive only normalized fields, not arbitrary content/notes from the request.
+        temporary = destination.with_suffix('.pending')
+        try:
+            with temporary.open('x', encoding='utf-8') as out:
+                os.chmod(temporary, 0o600)
+                json.dump(dict(session.to_dict(), source='AutoSleepDirect', received_at=received.isoformat()), out, ensure_ascii=False)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return metrics_db.upsert_autosleep_session(payload, received_at=received, fallback_timezone=fallback_timezone)
+    except ValueError as exc:
+        log.warning('autosleep snapshot not applied reason=%s', str(exc))
+        raise HTTPException(409, 'snapshot conflicts with existing primary or revision') from None
+    except (OSError, sqlite3.Error) as exc:
+        log.error('autosleep persistence failed type=%s', type(exc).__name__)
+        raise HTTPException(503, 'AutoSleep persistence not confirmed; retry') from None

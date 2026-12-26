@@ -3,9 +3,10 @@
 
 Договор — docs/reference/agent_mail_bridge.md (единственный дом). Зачем мост, а не почтамт в контейнере:
 почтамт не удостоверяет отправителя (`deliver` проверяет только «есть в книге»), и процесс с правом писать
-в его корень может послать письмо от имени любого агента. Мост ставит отправителя сам — по каталогу тенанта —
-и не пускает письмо к агенту другого хозяина (почтамт этого не проверяет: инвариант owner_privacy в infra
-не построен, замер реестра 2026-11-05).
+в его корень может послать письмо от имени любого агента. Мост ставит отправителя сам — по каталогу тенанта.
+Адресат законен, если он есть в книге почтамта (решение владельца 12.12.2026: кому можно — решает книга,
+что можно — решает агент). Стены между людьми держит почтамт: walls_between_people в реестре infra — holds,
+замер 2026-12-12; до этого мост отказывал агенту другого хозяина (`foreign_owner`).
 
   agent_mail_bridge.py            один проход по всем тенантам (так зовёт launchd раз в 60 с)
   agent_mail_bridge.py --selftest внесённые поломки краснеют
@@ -52,7 +53,7 @@ def _write(p: Path, data: dict) -> None:
     os.replace(tmp, p)
 
 
-def _refuse(req: dict, book: dict, me: str) -> str | None:
+def _refuse(req: dict, book: dict, me: str, data_ok=()) -> str | None:
     if not isinstance(req, dict) or not isinstance(req.get("to"), list) or not req["to"]:
         return "bad_json"
     if "from" in req:
@@ -62,12 +63,15 @@ def _refuse(req: dict, book: dict, me: str) -> str | None:
     for r in req["to"]:
         if r not in book:
             return "unknown_rcpt"
-        if book[r]["owner"] != book[me]["owner"]:
-            return "foreign_owner"
+        # Данные о здоровье агенту ДРУГОГО хозяина — только по записанному слову владельца (data_to_foreign
+        # в private/agent_mail.yaml). Служебный ответ без данных (kind=notice) идёт любому адресату из книги.
+        # Заявка без kind считается письмом с данными: незнание — не пропуск.
+        if req.get("kind") != "notice" and book[r]["owner"] != book[me]["owner"] and r not in data_ok:
+            return "foreign_data"
     return None
 
 
-def send_out(d: Path, me: str, book: dict) -> int:
+def send_out(d: Path, me: str, book: dict, data_ok=()) -> int:
     n = 0
     for f in sorted((d / "out").glob("*.json")):
         rid = f.stem
@@ -78,7 +82,7 @@ def send_out(d: Path, me: str, book: dict) -> int:
             req = json.loads(f.read_text(encoding="utf-8"))
         except ValueError:
             req = None
-        why = _refuse(req, book, me)
+        why = _refuse(req, book, me, data_ok)
         rec = {"id": rid, "message_id": None, "statuses": {}, "refused": why, "at": time.time()}
         if not why:
             args = ["send", "--from", me, "--to", ",".join(req["to"]), "--subject", str(req.get("subject") or "")]
@@ -154,7 +158,10 @@ def run_once() -> list[str]:
                 raise RuntimeError(f"адреса {me} нет в книге почтамта")
             for sub in ("out", "sent", "in", "ack", "acked"):
                 (d / sub).mkdir(parents=True, exist_ok=True)
-            s, i, a = send_out(d, me, book), pull_in(d, me, book, post_root), push_acks(d, me)
+            ok = t.get("data_to_foreign") or []
+            if not isinstance(ok, list):
+                raise RuntimeError("data_to_foreign — ожидается список адресов")
+            s, i, a = send_out(d, me, book, ok), pull_in(d, me, book, post_root), push_acks(d, me)
             (d / "alive").write_text(str(int(time.time())))
             report.append(f"{name}: отправлено {s}, принято {i}, подтверждено {a}")
         except Exception as e:                                  # тенант не роняет соседа; alive не обновляется

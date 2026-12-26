@@ -38,6 +38,7 @@
 - [Подключить кольцо Oura](connect_oura.md)
 - [Подключить «Здоровье» iPhone и Apple Watch](connect_apple_health.md)
   (безопасный путь через Tailscale — [отдельно](connect_apple_health_tailscale.md))
+- [Подключить сон из AutoSleep для анализа и главной](autosleep_analysis.md)
 
 ## 2. Вы обслуживаете свою установку
 

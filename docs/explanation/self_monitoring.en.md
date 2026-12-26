@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/self_monitoring.md sha256:f522707c5b3b -->
+<!-- translation-of: docs/explanation/self_monitoring.md sha256:cb525b272a30 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](self_monitoring.md)
@@ -7,9 +7,29 @@
 
 ## What Changed
 
+On 2026-12-05, `check_vendor_formula_drift` got an entrance exam for pairs (owner's decision). A pair is judged only if its history shows a link: the share of 28-day windows on a weekly grid with a significant correlation (p < 0.05) is at least 0.75. A pair that fails is recorded as `not_monitorable` with numbers and no warning; if no pair is judged, the night report says so in one line, "монитор формулы вендора ничего не судит" (class standing, no repair card). Measured the same day: the five Oura pairs have 0.02–0.22 significant windows — none passes. Limit: a real weakening of a weak pair is not caught (with 28 points it is indistinguishable from noise), and a noisy episode in a judged pair's history lowers its threshold. (This item was written by hand.)
+
+On 2026-11-22, two diagnostic sensors were added. `check_vendor_formula_drift`
+monitors tagged vendor formulas: 28 days against the lower 5% quantile of the
+pair's historical windows (up to 365 days, step 7). Each window needs 21 points,
+with at least 12 historical windows; insufficient data is recorded quietly.
+This does not prove a formula changed: windows overlap and the false-alert rate
+on live series has not been validated.
+
+`check_task_guard_blindness` reads the tenant's journal and new tasks over 7 days
+through `tasks_db.guard_coverage`. It counts unjudged by reason; transport/budget
+misses are divided by model pairs only. It warns above `tasks.guard_unjudged_warn_share`
+(seed 0.5; migration preserves manual values), on complete lack of configuration
+with new tasks, or on sources without any journal rows. A first task without
+open peers legitimately has no pairs: the source needs review, bypass is not yet
+proven. Reads are sequential; concurrent writes may change the picture before
+the next night. Task text is never read. Both sensors store their results in
+`sensor_results` in the existing integrity JSON, and findings in `warnings` for
+normal triage. Synthetic checks: `tests/unit/test_structural_guard_sensors.py`.
+
 - **The task guard covers the assistant's tasks and no longer drops a whole batch after one error** (`task_pair_guard_is_shadow`, wording refined, holds). Example: on 15.11 one Jev network error left 134 of 135 pairs unjudged; now the breaker opens after three consecutive errors (setting `tasks.guard_breaker_failures`). Tasks the assistant sends by letter (`assistant_fact`) used to bypass the guard — 13 tasks in two weeks, no journal rows; now they go through the same shadow. Still no blocking. (Written by hand.)
 
-**Updated:** 2026-11-21
+**Updated:** 2026-12-05
 
 
 ## Why It Exists

@@ -13,7 +13,8 @@
     "default_root",
     "sent_count",
     "answered",
-    "task_handover_times"
+    "task_handover_times",
+    "publish_peers"
   ],
   "depends_on": [
     {

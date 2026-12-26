@@ -335,7 +335,7 @@ def _execute_proposal(finding: dict, decision: dict) -> int | None:
         return None
 
 
-def _execute_task(finding: dict, decision: dict) -> int | None:
+def _execute_task(finding: dict, decision: dict, guard_batch=None) -> int | None:
     deadline_days = decision.get("task_deadline_days") or 14
     deadline = (get_today() + timedelta(days=int(deadline_days))).isoformat()
     task_type = decision.get("task_type") or "action"
@@ -345,12 +345,22 @@ def _execute_task(finding: dict, decision: dict) -> int | None:
     content = i18n.t("literature.task.content", summary=decision.get("summary", ""),
                      pmid=pmid, title=finding.get("title", "")[:150], year=finding.get("year", ""),
                      reason=decision.get("rationale", ""))
+    import task_guard
+    try:
+        guard_verdicts = task_guard.audit_new_task(
+            {"source": "literature_curator", "type": task_type, "content": content[:1000]},
+            batch=guard_batch if guard_batch is not None else task_guard.start_batch())
+    except Exception:  # optional audit must never prevent saving the task
+        log.warning("task_guard: evaluation unavailable; curator task retained without pair audit")
+        task_guard.report_failure()
+        guard_verdicts = []
     try:
         return db.save_task(
             source="literature_curator",
             type_=task_type,
             content=content[:1000],
             priority="medium",
+            guard_verdicts=guard_verdicts,
         )
     except Exception as e:
         log.warning(f"save_task failed: {e}")
@@ -444,6 +454,10 @@ def run(max_per_run: int = DEFAULT_MAX_PER_RUN) -> dict:
     counts = {"hypothesis": 0, "problem_proposal": 0, "task": 0, "note": 0, "skipped": 0}
     audit: list[dict] = []
     processed_pmids: list[str] = []
+    import task_guard
+    # Одна пачка сторожа задач на весь цикл: общий бюджет и счётчик ошибок провайдера
+    # (contracts/task_guard.json D2/D6). Без неё каждая из до 10 находок получала свой.
+    guard_batch = task_guard.start_batch()
 
     for f in findings:
         pmid = str(f.get("pmid", ""))
@@ -464,7 +478,7 @@ def run(max_per_run: int = DEFAULT_MAX_PER_RUN) -> dict:
         elif action == "problem_proposal":
             result_id = _execute_proposal(f, decision)
         elif action == "task":
-            result_id = _execute_task(f, decision)
+            result_id = _execute_task(f, decision, guard_batch)
         elif action == "note":
             result_id = _execute_note(f, decision)
         else:

@@ -48,8 +48,6 @@ from _time_inject import get_today, get_now, get_utcnow
 
 # ── Конфиг порогов (источник: TESTING_CONTRACTS.md) ──────────────────────────
 DATA_FRESHNESS_HOURS      = 26   # oura/apple_health: conit C1
-from metrics_db import SOURCE_STALE_DAYS as DATA_FRESHNESS_DAYS  # то же в днях; дом — metrics_db (02.10)
-MIN_DAYS_WITH_DATA        = 5    # из последних 7 дней должно быть данных >= N
 GP_WEEKLY_MAX_AGE_DAYS    = 8    # GP weekly report не старше N дней
 GP_MONTHLY_MAX_AGE_DAYS   = 35   # GP monthly report не старше N дней
 GP_REPORT_MAX_AGE_DAYS    = 8    # обратная совместимость → weekly
@@ -85,6 +83,7 @@ _critical: list[tuple[str, str]] = []
 # система), и решает, что чинить первым. Метка одна на находку — так её зовёт и ночной цикл.
 _sensor_of: dict[str, str] = {}
 _current_sensor = ""
+_sensor_results: dict[str, object] = {}
 WARN_ONLY   = "--warn-only" in sys.argv
 JSON_OUTPUT = "--json"      in sys.argv
 # МАШИННЫЙ СУДЬЯ (нить machine-judge, 03.10). `--scope machine` — прогон на хосте Studio, не
@@ -108,7 +107,7 @@ def _host_judged_here() -> bool:
 
 
 def check(label: str, fn, critical: bool = False, repo_only: bool = False,
-          host_only: bool = False, machine: bool = False):
+          host_only: bool = False, machine: bool = False, result_key: str = ""):
     """repo_only (docker-install, этап 6): предмет проверки — РЕПОЗИТОРИЙ (git, хуки, приватная
     зона), а не работающая система. В контейнере его нет по построению (.dockerignore): там
     проверка говорит «не судимо» вслух, а судит её прогон в мастерской (run_checks на MacBook).
@@ -116,6 +115,7 @@ def check(label: str, fn, critical: bool = False, repo_only: bool = False,
     host_only (machine-judge, 03.10): предмет — сама машина Studio (launchd, снимки MacBook,
     счётчик тенантов). Судит машинный прогон (--scope machine) или нативный прогон владельца;
     остальные прогоны её пропускают молча — их громкость держит check_machine_judge_alive.
+    result_key: сохранить JSON-совместимый результат в существующем ночном артефакте.
     machine: проверка общая — идёт и в обычном прогоне, и в машинном (SEC-датчики хоста)."""
     global PASS, FAIL, _current_sensor
     _current_sensor = getattr(fn, "__name__", "")
@@ -133,6 +133,8 @@ def check(label: str, fn, critical: bool = False, repo_only: bool = False,
             return None
     try:
         result = fn()
+        if result_key:
+            _sensor_results[result_key] = result
         if not JSON_OUTPUT:
             print(f"  ✅ {label}")
         PASS += 1
@@ -194,24 +196,6 @@ week_ago   = today - timedelta(days=7)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-if not JSON_OUTPUT:
-    print(f"\n[1] Свежесть данных Oura (порог: не старше {DATA_FRESHNESS_DAYS} дней)")
-
-
-def check_data_freshness():
-    for delta in range(DATA_FRESHNESS_DAYS + 1):
-        d = str(today - timedelta(days=delta))
-        row = db.get_day(d)
-        if row and (row.get("hrv_rmssd_night") or row.get("hrv")):
-            return d
-    raise AssertionError(
-        f"нет данных HRV за последние {DATA_FRESHNESS_DAYS} дней"
-    )
-
-
-check("последние данные HRV не старше 48ч", check_data_freshness)
-
-
 def check_db_integrity():
     """
     PRAGMA integrity_check per-tenant — B-tree corruption и out-of-order rowids.
@@ -247,23 +231,6 @@ def check_db_integrity():
             bad.append(f"[{_tag}] {len(probs)} проблем: {str(probs[0])[:60]}")
     assert not bad, "DB integrity: " + " ; ".join(bad)
     return {"ok": True, "tenants": len(_tenant_db_paths(include_current=True))}
-
-
-def check_data_window():
-    with db.get_conn() as conn:
-        rows = conn.execute("""
-            SELECT date FROM daily_metrics
-            WHERE date BETWEEN ? AND ?
-              AND sleep_total IS NOT NULL AND hrv IS NOT NULL
-        """, (str(today - timedelta(days=7)), str(today - timedelta(days=1)))).fetchall()
-    days_rich = len(rows)
-    assert days_rich >= MIN_DAYS_WITH_DATA, (
-        f"данных с sleep+hrv только за {days_rich}/7 дней, ожидалось >= {MIN_DAYS_WITH_DATA}"
-    )
-    return days_rich
-
-
-check(f"данные за >= {MIN_DAYS_WITH_DATA} из 7 последних дней", check_data_window)
 
 
 def check_steps_visible_via_get_day():
@@ -936,7 +903,7 @@ def check_reco_repeats_fresh_lab():
     # Три дома текстов, которые за сутки доехали до человека. Консилиум и задачи
     # добавлены сюда, а не обвешаны сторожем в коде: у их выхода нет одной точки
     # возврата (JSON координатора, строки задач), а у монитора она есть. Класс тот же.
-    texts = []
+    texts, held = [], []
     with db.get_conn() as conn:
         # Машинные склады вне периметра: их текст читает код, а не человек (_RECO_MACHINE_ONLY).
         _skip = tuple(_RECO_MACHINE_ONLY)
@@ -957,12 +924,27 @@ def check_reco_repeats_fresh_lab():
             for r in conn.execute(
                     "SELECT generated_by, payload FROM hypotheses_cbcr "
                     "WHERE generated_at >= ?", (since,)).fetchall():
+                # Задержанная гипотеза (cbcr absence_claims_blocked, 25.11) человеку не ушла:
+                # это не ложь в доставленном, а пойманная до доставки — WARN, не FAIL.
+                try:
+                    _blk = (json.loads(r["payload"] or "{}") or {}).get("absence_claims_blocked")
+                except (ValueError, TypeError, AttributeError) as e:
+                    _blk = None     # не разобран — пометку не прочесть, текст судится как доставленный
+                    warn("периметр судьи неполон",
+                         f"payload гипотезы {r['generated_by']} не разобран: {type(e).__name__}")
+                if _blk:
+                    held.append(f"{r['generated_by']}: "
+                                + ", ".join(str(b.get("test")) for b in _blk))
+                    continue
                 texts.append((f"гипотеза {r['generated_by']}", r["payload"] or ""))
         except Exception as e:      # таблицы может не быть у нового тенанта
             warn("периметр судьи неполон", f"hypotheses_cbcr не прочитан: {e}")
+    if held:
+        warn("гипотеза задержана: утверждала отсутствие анализа, который есть",
+             "; ".join(held[:5]) + " — уведомление не отправлено, нужна перегенерация")
     texts = [(src, t) for src, t in texts if t]
     if not texts:
-        return {"текстов": 0}
+        return {"текстов": 0, "задержано": len(held)}
     last = {r["test_name"]: r["date"] for r in _ldb.get_recent_labs(730 * 5)}
     sched = _ldb.tenant_lab_schedule()
     fresh, no_sched, absent = [], 0, []
@@ -1344,6 +1326,40 @@ def promotion_backlog(canon_rows, staging_rows, today_):
     return len(waiting), oldest[:10], age
 
 
+def split_backlog(canon_rows, kept, blocked, conflicts):
+    """Чистая: что из ждущего канона — затор, что придержал гейт, что спорит (night_repair 6697f4d6).
+
+    Зачем (25.11, разбор Марвина). Датчик затора считал «ждущими» все auto/gold-строки вне
+    канона — и строки, которые промоут НЕ ВОЗЬМЁТ никогда без человека: придержанные гейтом
+    (no-unit и др., lab_promote._block_reason) и участники конфликтных групп. 6 строк CEP17/Her2
+    без единиц от 01.07.2026 выглядели «промоут стоит 140 дней», хотя это решение гейта.
+    Вход — результат lab_promote.prepare/split_groups (один дом подготовки строки).
+    Выход: (backlog_rows [(date, canonical_name, created_at)], held {причина: [(имя, дата)]},
+    conflict_rows). Уже принятый канон вычитается из всех трёх.
+    """
+    import lab_canon
+    canon = {(d, lab_canon.normalize(t)) for d, t in canon_rows}
+
+    def _in_canon(r):
+        return any((r.get("date"), lab_canon.normalize(n)) in canon
+                   for n in (r.get("canonical_name") or "", r.get("_cname") or "") if n)
+    disputed = {(c["date"], c["canonical"], c["specimen"]) for c in conflicts}
+    held: dict = {}
+    for r, reason in blocked:
+        if not _in_canon(r):
+            held.setdefault(reason.split(" (")[0], []).append(
+                (r.get("_cname") or r.get("canonical_name"), r.get("date")))
+    backlog, n_conf = [], 0
+    for r in kept:
+        if _in_canon(r):
+            continue
+        if (r.get("date"), r.get("_cname"), r.get("_specimen")) in disputed:
+            n_conf += 1
+            continue
+        backlog.append((r.get("date"), r.get("canonical_name"), r.get("created_at")))
+    return backlog, held, n_conf
+
+
 def check_promotion_backlog_stale():
     """Труба распознавания не должна забиваться на ВЫХОДЕ молча.
 
@@ -1357,26 +1373,41 @@ def check_promotion_backlog_stale():
     staging; блокировать тоже нечего (никто не пишет). Остаётся человек, и он
     единственный оракул: решение «пустить эти значения в канон» медицинское.
     """
+    import lab_promote
+    import labs_db
     out: dict = {}
     for _tag, _conn, _cur in _iter_tenant_ro():
         try:
             canon = _conn.execute("SELECT date, test_name FROM lab_results").fetchall()
-            rows = _conn.execute(
-                "SELECT date, canonical_name, created_at FROM lab_results_staging "
+            rows = [dict(r) for r in _conn.execute(
+                "SELECT * FROM lab_results_staging "
                 "WHERE review_status IN ('auto','gold') AND canonical_name IS NOT NULL "
-                "AND canonical_name != ''").fetchall()
+                "AND canonical_name != ''").fetchall()]
         except Exception as e:  # noqa: BLE001 — A5 22.09: законна только «нет таблицы у тенанта»; иная ошибка — находка
             if not _absent_table(e):
                 warn(f"promotion-backlog: [{_tag}] чтение упало не из-за отсутствия таблицы",
                      f"{type(e).__name__}: {str(e)[:80]}")
             continue
-        n, oldest, age = promotion_backlog([tuple(r) for r in canon],
-                                           [tuple(r) for r in rows], today)
-        out[_tag] = n
+        aliases = labs_db.get_confirmed_aliases_all(conn=_conn) or {}
+        kept, blocked = lab_promote.prepare(rows, aliases)
+        _promote, conflicts = lab_promote.split_groups(
+            kept, spread=lab_promote.conflict_spread(_conn))
+        backlog, held, n_conf = split_backlog([tuple(r) for r in canon], kept, blocked, conflicts)
+        for reason, items in sorted(held.items()):
+            names = sorted({str(n) for n, _d in items})
+            first = min((str(d) for _n, d in items if d), default="?")
+            warn(f"[{_tag}] гейт промоута придержал {len(items)} строк: {reason} (не затор)",
+                 (f"{', '.join(names[:6])} — с {first}; решает человек по бланку "
+                  f"(дописать в канон или отклонить)") if _cur else "")
+        n, oldest, age = promotion_backlog([tuple(r) for r in canon], backlog, today)
+        out[_tag] = {"backlog": n, "held": sum(len(v) for v in held.values()),
+                     "in_conflict": n_conf}
         if age is not None and age > PROMOTION_BACKLOG_DAYS:
             warn(f"[{_tag}] промоут стоит: {n} строк ждут {age}д "
                  f"(порог {PROMOTION_BACKLOG_DAYS}д)",
-                 f"самая старая с {oldest}" if _cur else "")
+                 (f"самая старая с {oldest}"
+                  + (f"; ещё {n_conf} в конфликтных группах — см. «промоут отказался слить»"
+                     if n_conf else "")) if _cur else "")
     return out or None
 
 
@@ -4383,6 +4414,8 @@ def check_weekly_digest_delivered():
         "генератор не бежал (launchd weekly-digest на хосте)" if _wd.OUT_DIR.is_dir() else
         f"у этого читателя нет папки {_wd.OUT_DIR} — генератор живёт на хосте, том не проброшен "
         "(контейнер владельца: scripts/install.py --owner-override)"))
+    if d.get("empty"):
+        return {"week": last_week, "empty": "коммитов за неделю нет — слать нечего"}
     assert d.get("text"), (f"дайджест {last_week} без текста: gate={d.get('gate', {}).get('kind')} "
                           f"— заблокирован, тенанты ничего не получили")
     missing = []
@@ -6033,6 +6066,157 @@ def check_quarantine_stuck(conn=None):
 check("карантин без вердикта", check_quarantine_stuck)
 
 
+def check_vendor_formula_drift(conn=None, today=None):
+    """Vendor-tagged pairs: recent |Spearman r| below their historical lower quantile.
+
+    Read model: daily_metrics(date, registry columns), one tenant/connection.
+    Complete past days only; equal calendar windows, historical windows never
+    overlap the recent window. Finite pairs only, constant series not judged.
+    Sparse/stale history is a quiet recorded skip, not evidence of stability.
+    Diagnostic WARN only: no registry edits, quarantine writes or clinical claims.
+
+    Входной экзамен пары (решение владельца 05.12, вариант 5): пару судят, только если в её
+    истории есть связь — доля исторических окон со значимой связью (p < exam_alpha) не ниже
+    exam_min_linked_share. Иначе статус not_monitorable с числами, без WARN: у слабой по природе
+    пары (замер 05.12: медиана |r| 0.13–0.20 за 3 года, ~тревога в ночь) ослабевать нечему, а
+    настоящий разрыв при 28 точках неотличим от шума. Доля, а не нижний квантиль: сильная пара с
+    одним шумным эпизодом обязана судиться (ревью 05.12). Окна экзамена — на недельной сетке от
+    понедельника: вердикт не мигает от ночи к ночи. Ноль судимых пар — строка standing вслух.
+    """
+    import math
+    import numpy as np
+    from scipy.stats import spearmanr
+    import signal_family as sf
+
+    today = today or get_today()
+    if conn is None:
+        with db.get_conn() as owned:
+            return check_vendor_formula_drift(owned, today)
+    cfg = sf.VENDOR_FORMULA_MONITOR
+    window, history, step = (int(cfg[k]) for k in ('window_days', 'history_days', 'step_days'))
+    minimum, windows = (int(cfg[k]) for k in ('min_pairs', 'min_windows'))
+    quantile = float(cfg['lower_quantile'])
+    alpha, share_min = float(cfg['exam_alpha']), float(cfg['exam_min_linked_share'])
+    if not (0 < minimum <= window and history >= window and step > 0
+            and windows > 0 and 0 < quantile < 1 and 0 < alpha < 1 and 0 < share_min <= 1):
+        raise ValueError('invalid vendor formula monitor settings')
+    monday = today - timedelta(days=today.weekday())
+    result = {}
+    for pair in sorted(tuple(sorted(p)) for p in sf.VENDOR_FORMULA_PAIRS):
+        a, b = pair
+        # Identifiers come only from the declared daily metric registry, never SQL input.
+        if a not in sf.DAILY_METRICS or b not in sf.DAILY_METRICS:
+            raise ValueError('vendor formula metric outside daily registry')
+        rows = conn.execute(
+            f'SELECT date, "{a}", "{b}" FROM daily_metrics WHERE date >= ? AND date < ?',
+            ((today - timedelta(days=history + window)).isoformat(), today.isoformat())
+        ).fetchall()
+        points = [(date.fromisoformat(r[0]), float(r[1]), float(r[2])) for r in rows
+                  if r[1] is not None and r[2] is not None
+                  and math.isfinite(float(r[1])) and math.isfinite(float(r[2]))]
+
+        def rank(end):
+            values = [(x, y) for day, x, y in points if end - timedelta(days=window) <= day < end]
+            if (len(values) < minimum or len({v[0] for v in values}) < 2
+                    or len({v[1] for v in values}) < 2):
+                return None
+            res = spearmanr(*zip(*values))
+            r, pv = abs(float(res.statistic)), float(res.pvalue)
+            return (r, pv) if math.isfinite(r) and math.isfinite(pv) else None
+
+        def strength(end):
+            got = rank(end)
+            return got[0] if got else None
+
+        recent = strength(today)
+        baseline = [strength(today - timedelta(days=offset))
+                    for offset in range(window, history + 1, step)]
+        baseline = [r for r in baseline if r is not None and math.isfinite(r)]
+        key = '×'.join(pair)
+        if recent is None or len(baseline) < windows:
+            result[key] = {'status': 'insufficient_data', 'history_windows': len(baseline)}
+            continue
+        threshold = float(np.quantile(baseline, quantile))
+        exam = [rank(monday - timedelta(days=offset)) for offset in range(window, history + 1, step)]
+        exam = [e for e in exam if e is not None]
+        linked = sum(pv < alpha for _, pv in exam) / len(exam) if exam else 0.0
+        diag = {'recent_strength': recent, 'threshold': threshold, 'history_windows': len(baseline),
+                'linked_share': round(linked, 3), 'exam_windows': len(exam),
+                'history_median_strength': round(float(np.median([r for r, _ in exam])), 3) if exam else None}
+        if len(exam) < windows or linked < share_min:
+            result[key] = {'status': 'not_monitorable', **diag}
+            continue
+        weakened = recent < threshold
+        result[key] = {'status': 'warn' if weakened else 'ok', **diag}
+        if weakened:
+            # The card is built from this text alone: numbers and dates travel with it.
+            # Метка несёт пару: у пяти пар одна метка давала одну карточку, и деталь каждой
+            # следующей затирала предыдущую (night_cycle, parked_decisions — ключ по метке).
+            # Даты перелома здесь нет: «последнее окно не ниже порога» не датирует перелом
+            # (ревью 29.11: на синтетике перелом раньше этой даты, а граница окна исключительная).
+            warn(f'связь по формуле прибора ослабла: {key}',
+                 f'|r| {recent:.2f} за {(today - timedelta(days=window)).isoformat()}…'
+                 f'{(today - timedelta(days=1)).isoformat()} ниже порога {threshold:.2f} '
+                 f'(квантиль {quantile:g} из {len(baseline)} исторических окон по {window} дн.). '
+                 'Возможно, вендор изменил формулу или источник колонки — '
+                 'пересмотри пару в реестре структурных')
+    idle = sorted(k for k, r in result.items() if r['status'] == 'not_monitorable')
+    if idle and not any(r['status'] in ('ok', 'warn') for r in result.values()):
+        warn('монитор формулы вендора ничего не судит',
+             f'{len(idle)} пар без исторической связи (входной экзамен: доля значимых окон '
+             f'< {share_min:g} при p < {alpha:g}): '
+             + '; '.join(f"{k} — {result[k]['linked_share']:.2f}, медиана |r| "
+                         f"{result[k]['history_median_strength']}" for k in idle)
+             + '. Смену формулы вендора по этим парам не поймать; другой признак — отдельная задача')
+    return result
+
+
+check('формулы вендора сохраняют связь', check_vendor_formula_drift, result_key='vendor_formula')
+
+
+def check_task_guard_blindness(conn=None, now=None):
+    """Seven-day shadow coverage for this tenant; only counts/reasons/source IDs.
+
+    Every tenant's ordinary integrity run uses its own db.get_conn and config;
+    machine-only runs skip this check. No cross-tenant data access or sends here.
+    """
+    import math
+    import config_db
+    import tasks_db
+
+    now = now or get_utcnow()
+    if conn is None:
+        with db.get_conn() as owned:
+            return check_task_guard_blindness(owned, now)
+    snapshot = tasks_db.guard_coverage(conn=conn, start=(now - timedelta(days=7)).isoformat(),
+                                       end=now.isoformat())
+    raw = config_db.get_config('tasks.guard_unjudged_warn_share',
+                               config_db.TASK_GUARD_UNJUDGED_WARN_SHARE, conn=conn)
+    try:
+        threshold = float(raw)
+        if isinstance(raw, bool) or not math.isfinite(threshold) or not 0 <= threshold <= 1:
+            raise ValueError('invalid share')
+    except (TypeError, ValueError, OverflowError):
+        threshold = config_db.TASK_GUARD_UNJUDGED_WARN_SHARE
+        warn('теневой сторож задач: неверный порог', 'tasks.guard_unjudged_warn_share: использован seed')
+    share = snapshot['model_unjudged_share']
+    if share is not None and share > threshold:
+        warn('теневой сторож задач: модельные пары без оценки',
+             f'{share:.1%} > {threshold:.1%}; unjudged по reason: '
+             + json.dumps(snapshot['unjudged'], ensure_ascii=False, sort_keys=True))
+    unconfigured = sum(snapshot['unjudged'].get(k, 0) for k in ('not_configured', 'empty_key'))
+    if snapshot['new_tasks'] and snapshot['pairs'] and unconfigured == snapshot['pairs']:
+        warn('теневой сторож задач: все пары без настройки', 'not_configured/empty_key за последние 7 дней')
+    if snapshot['sources_without_journal']:
+        warn('теневой сторож задач: источники без журнала',
+             json.dumps(snapshot['sources_without_journal'], ensure_ascii=False)
+             + ' — проверь писателя; первая задача без открытых соседей тоже не создаёт пар')
+    return {**snapshot, 'warn_share': threshold}
+
+
+check('теневой сторож задач не ослеп', check_task_guard_blindness, result_key='task_guard')
+
+
 from belief_contract import MC_GAP_ARTIFACT
 # Артефакт пишет ЕЖЕНЕДЕЛЬНЫЙ longitudinal → свежесть судится его расписанием
 # (_schedule_covers, LONGITUDINAL_LABEL), не числом (баг Коммита3: порог 3д при недельном
@@ -6390,7 +6574,7 @@ def check_triage_delivery_liveness(base=None, now=None):
         f"каналы в квитанции = {via!r}/{via_d!r}. "
         + ("Оба канала вернули 'none' — ни Telegram, ни резервный healthchecks; человек "
            "предупреждений НЕ получил. Проверь секреты telegram_token/telegram_chat_id "
-           "и healthcheck_url."
+           "и healthcheck_fallback_url (без него — healthcheck_url); причина отказа Telegram — в журнале сбоев."
            if "none" in (via, via_d) else
            "Канал НЕ НАЗВАН — квитанцию писал не триаж (чужой процесс или тест). Сверься с "
            "logs/triage.log: строка «USER QUESTIONS sent via=...» — независимый свидетель.")
@@ -6552,49 +6736,6 @@ def check_temperature_arrives():
 
 
 check("температура ночью приходит вместе со сном", check_temperature_arrives)
-
-
-def check_hae_workouts_automation():
-    """Автоматизация HAE «Workouts» жива (решение владельца 12.11, нить temp-guards): Oura записал
-    тренировку, соседняя автоматизация «метрики» с тех пор отработала, а копии тренировки нет.
-    Тенант без пакетов тренировок вовсе — «не настроено», не тревога."""
-    import json as _json
-    from datetime import datetime as _dt, timedelta as _td
-    import import_apple_health as ia
-    d = ia.hae_rest_dir()
-    since = _dt.combine(today - _td(days=30), _dt.min.time())
-    wp, mp = [], []
-    for f in sorted(d.glob("HealthAutoExport-REST-*.json")) if d.is_dir() else []:
-        ts = ia.hae_packet_ts(f.stem)
-        if ts is None or ts.replace(tzinfo=None) < since:
-            continue
-        try:
-            data = (_json.loads(f.read_text(encoding="utf-8")).get("data") or {})
-        except (OSError, ValueError) as e:
-            warn("пакет Health Auto Export не читается", f"{f.name}: {e}")
-            continue
-        (wp if data.get("workouts") else mp).append(ts)
-    with db.get_conn() as conn:
-        ends = [r[0] for r in conn.execute(
-            "SELECT end_time FROM workouts WHERE source='Oura' AND date >= ? AND end_time IS NOT NULL",
-            (str(today - _td(days=30)),))]
-    oura_ends = []
-    for e in ends:
-        try:
-            oura_ends.append(_dt.fromisoformat(e))
-        except ValueError:
-            warn("время окончания тренировки Oura не в ISO", repr(e))
-            continue
-    st = ia.workouts_automation_state(wp, mp, oura_ends)
-    if st["state"] == "silent":
-        warn("автоматизация тренировок Health Auto Export молчит",
-             f"Oura записал тренировку, окончание {st['oura_end']:%d.%m %H:%M}; метрики с телефона с тех пор "
-             f"пришли {st['metric_runs_after']} раз, а пакета тренировок нет (последний — "
-             f"{st['last_workouts_packet']:%d.%m %H:%M} UTC). Проверь автоматизацию «Workouts» в HAE на телефоне")
-    return st["state"]
-
-
-check("автоматизация тренировок HAE жива", check_hae_workouts_automation)
 
 
 # check_hypothesis_experiments снят (BL-EXP-1, 2026-07-10): мерил мёртвую модель
@@ -8953,48 +9094,47 @@ def check_calendar_freshness():
 check("календарь свеж (producer)", check_calendar_freshness)
 
 
-def check_tenant_biometrics_freshness():
-    """Биометрия свежа У КАЖДОГО тенанта, а не только у владельца.
+def check_tenant_oura_sync():
+    """Синхронизация Oura у каждого тенанта (решение владельца 06.12; §14, абзац «датчик потока
+    данных — про синхронизацию, не про события»).
 
-    check_data_freshness ходит через db.get_day() и видит базу текущего
-    процесса. Исключение для ещё не активированного импорта сиблинга должно
-    прекращаться при появлении входных данных. Иначе описание окружения
-    переживает своё условие (§18), а остановка импорта остаётся невидимой.
-    Этот датчик проверяет свежесть отдельно у каждого тенанта.
-
-    Порог — общий `DATA_FRESHNESS_DAYS` (§9: дом уже есть, второго не заводим).
-    Сиблингу — только возраст в днях, без дат и значений (C-19: монитор не должен сам
-    стать cross-tenant утечкой). WARN, не FAIL: каденция чужого тенанта не краснит
-    ночной прогон владельца (та же линия, что у `check_lab_freshness`).
-    """
+    Заменил три датчика наличия ночных данных — HRV за 2 дня, 5 ночей из 7, HRV у каждого тенанта:
+    они звонили, когда кольцо не надето, хотя поток жив. Судится метка last_import_oura:
+    import_oura ставит её после каждого успешного прогона, даже без новых дней, поэтому её возраст —
+    давность последней синхронизации. Порог — conit-лимит источника (get_conit_limit, дом один).
+    «API отвечает, а ночных данных нет» ловит check_oura_column_completeness (оставлен решением
+    владельца). Своему тенанту — FAIL; сиблингу — WARN без дат (C-19: монитор не утечка).
+    Время — одно «сейчас» модуля: дата `today` + часы get_now (§20)."""
+    from datetime import datetime as _dt
+    limit = db.get_conit_limit("oura")
+    now = _dt.combine(today, get_now().time())
     out = {}
     for _tag, _conn, _cur in _iter_tenant_ro():
-        # Спрашиваем ПРЯМО, а не ловим исключение: тихий except скрыл бы и битую БД
-        # (та же дисциплина, что в check_lab_review_queue_movement). Отсутствие
-        # таблицы/колонки — законное состояние тенанта, отказ БД — нет.
-        if not _conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
-                             "AND name='daily_metrics'").fetchone():
+        if not _conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory'").fetchone():
             continue
-        cols = {r[1] for r in _conn.execute("PRAGMA table_info(daily_metrics)")}
-        hrv_cols = [c for c in ("hrv", "readiness_hrv_balance") if c in cols]
-        if not hrv_cols:
+        row = _conn.execute("SELECT value FROM memory WHERE key='last_import_oura' AND active=1 "
+                            "ORDER BY updated_at DESC LIMIT 1").fetchone()
+        if not row:
+            warn(f"[{_tag}] синхронизации Oura не было ни разу",
+                 "метки last_import_oura нет — импорт не отработал ни разу?" if _cur else "")
             continue
-        where = " OR ".join(f"{c} IS NOT NULL" for c in hrv_cols)
-        row = _conn.execute(f"SELECT MAX(date) FROM daily_metrics WHERE {where}").fetchone()
-        last = row[0] if row else None
-        if not last:
-            warn(f"[{_tag}] биометрии нет вовсе", "импорт не отработал ни разу?" if _cur else "")
+        try:
+            age_h = (now - _dt.fromisoformat(row[0])).total_seconds() / 3600
+        except (TypeError, ValueError):
+            warn(f"[{_tag}] метка синхронизации Oura не в ISO", repr(row[0]) if _cur else "")
             continue
-        age = (today - date.fromisoformat(str(last)[:10])).days
-        out[_tag] = age
-        if age > DATA_FRESHNESS_DAYS:
-            warn(f"[{_tag}] биометрия устарела: {age}д (порог {DATA_FRESHNESS_DAYS}д)",
-                 f"последняя: {last}" if _cur else "")
+        out[_tag] = round(age_h, 1)
+        if age_h > limit:
+            label = f"[{_tag}] Oura не синхронизировался {age_h:.0f} ч (порог {limit:.0f} ч)"
+            if _cur:
+                fail_(label, f"последняя синхронизация {row[0]}: задача импорта Oura не бежит или API отказывает")
+            else:
+                warn(label)
     return out or None
 
 
-check("биометрия свежа у каждого тенанта (producer: oura-import.partner)",
-      check_tenant_biometrics_freshness)
+check("синхронизация Oura свежа у каждого тенанта (producer: oura-import, oura-import.partner)",
+      check_tenant_oura_sync)
 
 
 def check_producer_registry():
@@ -10113,7 +10253,7 @@ def check_doorbell_liveness():
              "launchd owner_nag мёртв? решения владельца звонить некому")
     if data.get("rang") and data.get("via") == "none":
         fail_("колокол звонил, но оба канала легли (via=none)",
-              "доставка мертва — решения владельца не всплывут; проверь telegram_token/healthcheck_url")
+              "доставка мертва — решения владельца не всплывут; проверь telegram_token/healthcheck_fallback_url; причина отказа Telegram — в журнале сбоев")
     return f"колокол: прогон {age}д назад, via={data.get('via')}"
 
 
@@ -10351,6 +10491,8 @@ if JSON_OUTPUT:
         "code_failures": _code_failures,   # подмножество: ошибки КОДА, не данных (см. check())
         "critical": _critical,             # подмножество: датчики с critical=True (см. check())
         "warnings": _warnings,
+        "sensor_results": {"vendor_formula": _sensor_results.get("vendor_formula"),
+                           "task_guard": _sensor_results.get("task_guard")},
         "sensor_of": _sensor_of,           # метка находки → датчик (порядок ночного ремонта)
         "date": str(today),
         # C-19 (нить validation-gate-repair, 2026-08-12): чьи ДАННЫЕ судил прогон.

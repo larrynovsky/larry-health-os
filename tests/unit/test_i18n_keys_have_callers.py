@@ -20,7 +20,7 @@ def _code() -> str:
     parts = []
     for p in ROOT.rglob("*"):
         rel = p.relative_to(ROOT).as_posix()
-        if p.suffix in (".py", ".html") and not rel.startswith(("tests/", ".git/", ".venv/")) \
+        if p.suffix in (".py", ".html", ".sh") and not rel.startswith(("tests/", ".git/", ".venv/")) \
                 and "/site-packages/" not in rel:
             parts.append(p.read_text(encoding="utf-8", errors="ignore"))
     return "\n".join(parts)

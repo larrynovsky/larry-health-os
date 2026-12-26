@@ -9,6 +9,7 @@
     "verdicts",
     "expected_tags",
     "due",
+    "block_reason",
     "current_week",
     "tenant_tag",
     "main"

@@ -692,6 +692,19 @@ def _build_lifestyle_days_rows(end_date: date, period_days: int) -> list[str]:
             f"шаги {row.get('steps','—')} | "
             f"стресс {fmt_or(s_min)}м rec {fmt_or(r_min)}м ({ratio})"
         )
+        pending = row.get("_hae_pending_fields", ())
+        if "sleep" in pending or "steps" in pending:
+            labels = ", ".join(label for key, label in (("sleep", "сон"), ("steps", "шаги"))
+                               if key in pending)
+            days_rows.append(f"    {d}: {labels} по Apple Health предварительные, окно выгрузки неполное.")
+        if s.get("_source") == "AutoSleepDirect":
+            from autosleep_payload import format_report_estimates
+            estimates = format_report_estimates(row.get("sleep_source_estimates"), day=str(d))
+            days_rows.append(f"    Источник сна {d}: AutoSleepDirect. " +
+                             (estimates or "Дополнительные оценки AutoSleep недоступны."))
+            days_rows.append("    Качественный сон AutoSleep — длительность, не readiness. "
+                             "Глубокий сон AutoSleep не сравнивается с порогами/средними стадий Watch/Oura; "
+                             "исторические Deep/REM в блоке трендов относятся к отдельному набору стадий.")
     return days_rows
 
 
@@ -1232,6 +1245,28 @@ def _build_patient_answers_block(end_date: date, period_days: int = 7) -> list[s
     return out
 
 
+def _build_assessment_catalog_block() -> list[str]:
+    """Опросники системы по их каталожным именам (решение владельца 06.12, вариант А).
+
+    Зачем: маршрутизатор задач (task_agent._assessment_requested) превращает задачу в опросник
+    только по каталожному имени или id — клинические слова он нарочно не ловит. Без этой секции
+    GP имён не знал и трижды (#313, #347, #369) просил «симптомник дисфагии и рефлюкса» —
+    просьба до бота не доходила. Дом знания один — каталог: новый опросник появится тут сам.
+    Каталог недоступен → секции нет и громкий лог; отчёт GP он не роняет.
+    """
+    import assessment_scheduler
+    try:
+        catalogue = assessment_scheduler.load_instruments(applicable_only=True)
+    except (OSError, ValueError) as exc:
+        log.warning("GP context: каталог опросников недоступен: %s", exc)
+        return []
+    names = [ins.get("title_ru") or ins.get("name") or ins["id"] for ins in catalogue]
+    if not names:
+        return []
+    return ["", i18n.t("gp_context.assessments.header"), *(f"- {n}" for n in names),
+            i18n.t("gp_context.assessments.rule")]
+
+
 def _build_gp_context(end_date: date, period_days: int = 7, unrepeated: bool = True) -> str:
     """Sprint 4 finish (2026-05-22, F-092): orchestrator декомпозированных секций.
 
@@ -1282,6 +1317,7 @@ def _build_gp_context(end_date: date, period_days: int = 7, unrepeated: bool = T
     lines.extend(_build_longitudinal_correlations_block())
     lines.extend(_build_specialist_review_block())
     lines.extend(_build_patient_answers_block(end_date, period_days))
+    lines.extend(_build_assessment_catalog_block())
 
     # Единый контекст памяти из чата (C-3): образ жизни, жалобы, поправки о качестве данных.
     # reasoning_block безопасен (внутри ловит и возвращает "") — обёртка не нужна.

@@ -18,8 +18,13 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def hae_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """tmp HEALTH_DATA для save_daily_summaries."""
+def hae_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db):
+    """tmp HEALTH_DATA и tmp SQLite (фикстура db) для save_daily_summaries.
+
+    До 21.12 фикстура подменяла только JSON-каталог: запись в SQLite шла в настоящую
+    базу машины — на MacBook молча в рабочую копию, на Studio в замороженную копию
+    только-для-чтения, где ошибку глотал except. PR #7 перестал глотать сбой записи
+    (иначе дневные итоги терялись бы молча), и тест покраснел на Studio."""
     data_dir = tmp_path / "daily_metrics"
     data_dir.mkdir()
 

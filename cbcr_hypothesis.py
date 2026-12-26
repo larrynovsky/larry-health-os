@@ -931,6 +931,31 @@ def _attach_pipeline_cost(hyp: dict, history: list[dict]) -> None:
     hyp.setdefault("provenance", {})["pipeline_cost_estimate_usd"] = round(total, 5)
 
 
+def _absence_hits(hyp: dict) -> list[dict]:
+    """Судья отсутствия по тексту гипотезы (тот же, что у чата и протоколов).
+
+    Зачем (25.11, night_repair 6145d168, разбор Марвина): 22.11 survivorship_curator
+    сохранил гипотезу «магний не сдавался», хотя строка Magnesium есть от 30.05, и ночной
+    датчик доставленных текстов дал FAIL. Критик-модель чек-листа CBCR канона не видит —
+    судить по канону должен детерминированный судья, и на КАЖДОМ варианте, включая
+    последний, принудительный. Fail-open, как у самого судьи: сбой = «судить нечем».
+    """
+    try:
+        import gp_context as _gc
+        hits, _ = _gc.judge_absence_claims(json.dumps(hyp, ensure_ascii=False))
+        return hits
+    except Exception as e:  # noqa: BLE001
+        log.warning("CBCR: судья отсутствия не отработал: %s", e)
+        return []
+
+
+def _absence_issues(hits: list[dict]) -> list[str]:
+    # Формулировка без лексикона отсутствия: история критики лежит в том же payload, что
+    # судит ночной датчик, и поправка не должна сама читаться как ложное «нет данных».
+    return [f"{h['test']}: в базе есть строка от {h['last_date']} — текст не должен "
+            f"утверждать обратного" for h in hits]
+
+
 def generate_hypothesis_with_critique(observation: dict) -> dict:
     '''Полный pipeline: gen → critique → regenerate (max 1) → принудит. needs_specialist.
 
@@ -942,6 +967,12 @@ def generate_hypothesis_with_critique(observation: dict) -> dict:
     for regen_iter in range(MAX_REGEN_ITERATIONS):
         hyp = generate_hypothesis(current_obs)
         critique = critique_hypothesis(hyp, observation=observation)
+        hits = _absence_hits(hyp)
+        if hits:
+            # Ложь против канона — провал чек-листа, даже если критик сказал pass.
+            critique = {**critique, "verdict": "regenerate",
+                        "critical_issues": [*(critique.get("critical_issues") or []),
+                                            *_absence_issues(hits)]}
         history.append({"iteration": regen_iter, "critique": critique})
 
         if critique.get("verdict") == "pass":
@@ -969,6 +1000,18 @@ def generate_hypothesis_with_critique(observation: dict) -> dict:
 
     # Превышен лимит — принудительно needs_specialist
     hyp = generate_hypothesis(current_obs)
+    # Последний вариант раньше не судился вовсе: ложь, пережившая обе попытки, уходила
+    # человеку уведомлением needs_specialist. Теперь судья смотрит и его; поправить текст
+    # нечем (попытки кончились), поэтому гипотеза сохраняется как след, но помечается —
+    # _notify_patient_view её не отправляет, ночной датчик считает «задержанной», не ложью
+    # в доставленном.
+    hits = _absence_hits(hyp)
+    if hits:
+        hyp["absence_claims_blocked"] = [{"test": h["test"], "last_date": h["last_date"]}
+                                         for h in hits]
+        log.warning("CBCR: финальный вариант утверждает отсутствие против канона — "
+                    "уведомление заблокировано: %s",
+                    "; ".join(f"{h['test']} ({h['last_date']})" for h in hits))
     hyp["resolution_type"] = "needs_specialist"
     hyp["critique_history"] = history
     hyp["forced_needs_specialist_reason"] = (

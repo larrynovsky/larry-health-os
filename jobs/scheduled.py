@@ -1809,9 +1809,7 @@ async def weekly_digest_outbox(context: ContextTypes.DEFAULT_TYPE) -> None:
     if wd.alarm(decision, now, digest, wd.OUT_DIR.is_dir()):
         if _cfg.get_config(_DIGEST_ALERT_KEY) != week:
             from notify import fault
-            missing = [t for t, v in verd.items() if v is None]
-            what = "no digest file" if digest is None else f"missing verdicts={len(missing)}"
-            fault(f"weekly_digest: {decision} {week}; {what}", person_key=None)
+            fault(f"weekly_digest: {decision} {week}; {wd.block_reason(digest, verd)}", person_key=None)
             _cfg.upsert_config(_DIGEST_ALERT_KEY, value_text=week, category="digest",
                                source="weekly_digest_outbox")
 
@@ -2033,6 +2031,11 @@ async def deliver_agent_mail_job(context: ContextTypes.DEFAULT_TYPE) -> None:
                 agent_mail.poll_sent()
             except (OSError, ValueError, sqlite3.Error) as exc:
                 notify.fault(f"agent_mail: poll_sent failed ({type(exc).__name__})", person_key=None)
+            try:   # кому отвечаю данными — файлом в каталог моста: видно без открытия базы (infra 12.12)
+                import agent_reply
+                agent_mail.publish_peers(agent_reply.allowed_peers())
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                notify.fault(f"agent_mail: publish_peers failed ({type(exc).__name__})", person_key=None)
             letters = agent_mail.pull_inbox()
             for letter in letters[:agent_mail.budget_left()]:
                 try:

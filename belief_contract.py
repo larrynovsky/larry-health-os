@@ -140,11 +140,26 @@ def read_belief(conn=None, *, receipt_path: "Path | None" = None) -> dict:
     return out
 
 
+# Таблицы журнала, которых продольный анализ НЕ читает (замер 2026-11-25: grep по
+# longitudinal_analysis.py — из журналируемых таблиц он читает только daily_metrics, periods,
+# lab_results; ни одно имя ниже там не встречается). Правка лекарства извлечением или удаление
+# ошибочного события не сдвигает ни одного числа веры, а раньше объявляла её устаревшей на неделю
+# до воскресного прогона (night_repair 2026-11-24-45a6e885).
+# Список — ИСКЛЮЧЕНИЙ, а не входов: незнакомый дом старит веру (ошибка в сторону лишней перепроверки).
+# Дом пишется по-разному: `sqlite:problem_list` у штатных писателей и голое `problem_list` у
+# разовых ремонтов (owner_repair_20261122) — сравниваем имя таблицы без префикса `sqlite:`.
+# lab_results в исключения НЕ входит: 22.11 ремонт единиц lab_results честно состарил веру.
+_NOT_BELIEF_INPUTS = ("medications", "patient_profile", "problem_list", "memory", "memory_facts",
+                      "tasks", "events", "encounters", "episodes_of_care", "diagnostic_events",
+                      "protocols")
+_HOME_FILTER = ("(CASE WHEN home LIKE 'sqlite:%' THEN substr(home, 8) ELSE home END) NOT IN ("
+                + ",".join(f"'{h}'" for h in _NOT_BELIEF_INPUTS) + ")")
+
 _LAST_CHANGE_SQL = (
     "SELECT max(datetime(ts, 'localtime')) FROM ("
-    "  SELECT repaired_at AS ts FROM data_repair_log"
+    f"  SELECT repaired_at AS ts FROM data_repair_log WHERE {_HOME_FILTER}"
     "  UNION ALL"
-    "  SELECT reverted_at FROM data_repair_log WHERE reverted_at IS NOT NULL)"
+    f"  SELECT reverted_at FROM data_repair_log WHERE reverted_at IS NOT NULL AND {_HOME_FILTER})"
 )
 
 

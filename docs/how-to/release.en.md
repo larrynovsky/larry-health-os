@@ -15,6 +15,10 @@ number and `latest`, and the GitHub release receives three files that the tutori
 
 ## 1. Push and wait for the tutorial
 
+Before the push, three steps from [publish_mirror.md](publish_mirror.md): read the public zone
+(`--unread`, then `--mark-read`), the control `git grep` for words of your own medical history, and carrying an external
+pull request over with your own commit — it is not merged on GitHub but closed with a link to the “Export of” commit (lesson C-220).
+
 ```bash
 cd ~/health_scripts
 python3.11 scripts/public_mirror.py --push

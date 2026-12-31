@@ -16,6 +16,7 @@ import textwrap
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import api_waste
 import i18n
 import notify
 import owner_nag
@@ -79,6 +80,14 @@ def run(now: datetime | None = None) -> dict:
         except Exception as exc:
             notify.fault(f"owner_weekly: queue read failed ({type(exc).__name__})", person_key=None)
             queue = i18n.t("owner.weekly.queue_unavailable")
+        # Потери на моделях — вторым пунктом, а не хвостом: за десятым пунктом строка не видна.
+        try:
+            waste = api_waste.weekly_line()
+        except Exception as exc:  # noqa: BLE001 — сводка важнее этой строки; сбой в журнал
+            notify.fault(f"owner_weekly: api waste failed ({type(exc).__name__})", person_key=None)
+            waste = None
+        if waste:
+            lines.insert(0, waste)
         if queue:
             lines.insert(0, queue)
         # Standing-находки integrity (решения владельца 31.08, 13.09, 21.09: действия нет) не

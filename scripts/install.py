@@ -545,13 +545,15 @@ INBOX_URL = "http://bug-inbox:8766/report"  # приёмник изнутри с
 
 
 def render_owner_override(home: str, repo: Path, primary_host: str, tz: str, mcp_base: "str | None" = None,
-                          reports_base: bool = False, *, provider: str | None = None) -> dict[str, str]:
+                          reports_base: bool = False, *, provider: str | None = None,
+                          studio_host: str | None = None) -> dict[str, str]:
     """Настройки контейнера ВЛАДЕЛЬЦА на Studio (волна Б, этап 11): compose.override.yaml и infra.yaml
     контейнера. Не для посторонних — у них слоя владельца нет. Что и почему (замеры этапа 9):
     - имя машины = primary_host установки (решение владельца «Имя Studio»): иначе запись запрещена;
     - приватный слой только на чтение (methodology/, data/norm_docs/, private/ поимённо): без него пересев
       при старте заменяет правила CPIC (101→98), пищевую базу, запись о CTCAE; private/infra.yaml — свой,
-      с одним primary_host (в хостовом — адреса машин, контейнеру не нужные);
+      только primary_host и studio_host — адрес для ссылок на дашборд в сообщениях (без него ссылка
+      вела на 127.0.0.1, замер 27.12); слушает дашборд по-прежнему по DASHBOARD_HOST и loopback хоста;
     - справочник LOINC ~/health_reference — только на чтение: без него safety_net падает на трендах;
     - веса PGS ~/.health_reference/pgs.db (13 ГБ, общие) — только на чтение: без них PRS = no_weights
       (первая проверка в контейнере 30.09 07:50 — FAIL «PGS reference-БД отсутствует»);
@@ -682,7 +684,9 @@ def render_owner_override(home: str, repo: Path, primary_host: str, tz: str, mcp
     if reports_base:
         doc.setdefault("volumes", {}).update({REPORTS_TS_VOLUME: {"external": True}, REPORTS_VOLUME: {}})
     return {"compose.override.yaml": head + yaml.safe_dump(doc, allow_unicode=True, sort_keys=False),
-            "infra.yaml": head + yaml.safe_dump({"primary_host": primary_host}), **extra}
+            "infra.yaml": head + yaml.safe_dump({"primary_host": primary_host,
+                                                 **({"studio_host": studio_host} if studio_host else {})}),
+            **extra}
 
 
 def render_shadow_agent(home: str, provider: str | None = None) -> str:
@@ -743,7 +747,7 @@ def render_tenant(values: dict[str, str], tenant: str, dashboard_port: int) -> d
         env = pl.setdefault("EnvironmentVariables", {})
         env.update(HEALTH_DATA_DIR=values["DATA"], HEALTH_SECRETS_DIR=values["SECRETS"],
                    HEALTH_TZ=values["TZ"])
-        if svc == "dashboard":
+        if svc in ("dashboard", "lab-intake"):   # lab-intake шлёт ссылку на панель ЭТОГО человека
             env["DASHBOARD_PORT"] = str(dashboard_port)
         if svc == "bot":
             # Бриф человека судится ЕГО вердиктом ночной проверки: run_checks.sh кладёт его в
@@ -809,7 +813,8 @@ def main(argv: list[str] | None = None) -> int:
                     if (Path.home() / ".health_mcp").is_dir() and "." in tn else None)
         # Приёмник отчётов о сбоях — только если владелец его завёл: каталог ~/.health_reports.
         reports = (Path.home() / ".health_reports").is_dir()
-        out = render_owner_override(str(Path.home()), ROOT, infra_config.PRIMARY_HOST, a.tz, mcp_base, reports, provider=a.provider)
+        out = render_owner_override(str(Path.home()), ROOT, infra_config.PRIMARY_HOST, a.tz, mcp_base, reports, provider=a.provider,
+                                    studio_host=infra_config._D.get("studio_host"))
         (dest / "compose.override.yaml").write_text(out["compose.override.yaml"], encoding="utf-8")
         for name in ("mcp_serve.json", "reports_serve.json"):
             if name in out:

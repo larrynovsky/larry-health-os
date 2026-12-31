@@ -894,6 +894,23 @@ def _ref_ru(lo, hi) -> str:
     return f"норма {lo}–{hi}"
 
 
+def result_parts(row, conventional: bool = False) -> tuple[str, str, str]:
+    """Строка канона → (результат, единица, норма) в ОДНОЙ шкале; нормы нет → "".
+
+    Единственный способ напечатать результат рядом с нормой: значение, единица и норма —
+    одна величина. 27.12 пакет пересмотра гипотез пересчитывал значение сам и печатал прежнюю
+    норму, а односторонние нормы («до N») не печатал. conventional — привести к conventional."""
+    r = dict(row)
+    unit = r.get("unit") or ""
+    lo, hi = r.get("ref_low"), r.get("ref_high")
+    if conventional:
+        import lab_canon
+        canon = lab_canon.normalize(r["test_name"])
+        lo, hi = lab_canon.to_conventional_range(canon, lo, hi, unit)
+        r["value"], unit = lab_canon.to_conventional(canon, r.get("value"), unit)
+    return result_text(r), unit or "", "" if lo is None and hi is None else _ref_ru(lo, hi)
+
+
 def unrepeated_draw(rows, cutoff: str) -> dict:
     """ЧИСТАЯ логика блока. rows — строки канона (dict/Row) с полями
     test_name, date, value, value_text, unit, ref_low, ref_high.
@@ -1468,7 +1485,8 @@ def latest_result_by_specimen() -> dict:
         spec = "specimen" if "specimen" in cols else "NULL"
         rows = conn.execute(
             f"SELECT test_name, date, {spec} AS specimen, unit FROM lab_results "
-            "WHERE value IS NOT NULL AND (source IS NULL OR source NOT LIKE 'instrument:%')").fetchall()
+            "WHERE COALESCE(value, value_text) IS NOT NULL "   # «отрицательно» — тоже пришёл
+            "AND (source IS NULL OR source NOT LIKE 'instrument:%')").fetchall()
     out: dict = {}
     for r in rows:
         if "score" in (r["unit"] or "").lower() or not r["date"]:

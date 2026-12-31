@@ -1,6 +1,6 @@
 {
   "module": "git_facts",
-  "public": ["tracked", "head_sha", "source", "write_manifest", "thread_merges", "thread_code_subjects"],
+  "public": ["tracked", "head_sha", "source", "write_manifest", "manifest_thread_dates", "thread_merges", "thread_code_subjects"],
   "depends_on": [
     {
       "module": "subprocess",

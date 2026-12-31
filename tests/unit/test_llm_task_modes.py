@@ -393,6 +393,12 @@ def test_record_thinking_takes_numbers_only_from_rows():
     assert m["reserve_tokens"] == 700, "запас — по задачам think; отрицательный подсчёт — ноль"
     assert m["calls"] == 3 and m["sec_per_token"] > 0 and m["slack_sec"] >= 0
     assert llm_admission.record_thinking(rows[:1], "2026-10-04") == {}, "по одной точке прямой нет"
+    # рабочий вызов из журнала (без sec) поднимает запас и не трогает прямую времени
+    j = llm_admission.record_thinking(rows + [{"model": "claude-opus-5", "mode": "think", "out": 9000,
+                                               "think_tok": 8400}], "2026-10-04")["claude-opus-5"]
+    assert j["reserve_tokens"] == 8400 and j["calls"] == 4
+    assert (j["latency_sec"], j["sec_per_token"], j["slack_sec"]) == (
+        m["latency_sec"], m["sec_per_token"], m["slack_sec"])
 
 
 def test_temperature_is_dropped_only_where_the_model_rejects_it():
@@ -403,6 +409,9 @@ def test_temperature_is_dropped_only_where_the_model_rejects_it():
     first, _ = llm_client._thinking_plan({"model": "claude-haiku-4-5-20251001", "max_tokens": 10, "temperature": 0},
                                          "weekly_digest._judge_leaks")
     assert first.get("temperature") == 0, "haiku temperature принимает — не трогать"
+    first, _ = llm_client._thinking_plan({"model": "claude-sonnet-9-9", "max_tokens": 10, "temperature": 0},
+                                         "weekly_digest._judge_leaks")
+    assert "temperature" not in first, "модель без профиля — temperature не шлём (26.12: 400 у claude-sonnet-5-6)"
 
 
 def test_lab_vision_thinks_on_both_passes():

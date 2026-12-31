@@ -34,7 +34,7 @@ _SECRETS = Path.home() / ".health_secrets"
 def _alert(text: str) -> None:
     import notify
     import i18n
-    notify.notify_operator(i18n.t("owner.card.model_retired"))
+    notify.technical("model_retired", i18n.t("owner.card.model_retired"))
 
 
 def _listed_ids(client) -> set[str]:
@@ -120,7 +120,7 @@ def _persist_and_announce(res: dict, notify: bool) -> list[tuple[str, str, str]]
             chain = res[role]["chain"]
             back = old in chain and chain.index(new) < chain.index(old)   # вернулись на основную
             key = "owner.card.model_switched_back" if back else "owner.card.model_switched"
-            notifications.notify_operator(i18n.t(key, old=old, new=new))
+            notifications.technical(f"model_switched:{role}", i18n.t(key, old=old, new=new), info=True)
     return switched
 
 
@@ -146,8 +146,9 @@ def run_check(notify: bool = False, client=None, persist: bool = False) -> dict:
                 import i18n
                 import llm_client
                 import notify as notifications
-                notifications.notify_operator(i18n.t("owner.card.llm_account",
-                                                     provider=llm_client.provider_title()))
+                # owner_too: пополнить счёт или сменить ключ может только владелец
+                notifications.technical("llm_account", i18n.t("owner.card.llm_account",
+                                                              provider=llm_client.provider_title()), owner_too=True)
             except Exception as e:
                 log.error("model_health_check: карточка о ключе не отправлена: %s", e)
     if persist and not account:

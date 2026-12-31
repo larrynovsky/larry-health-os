@@ -45,6 +45,11 @@
   "api_spend_log": [
     "_time_inject"
   ],
+  "api_waste": [
+    "_time_inject",
+    "api_spend_log",
+    "i18n"
+  ],
   "assessment_bot_handlers": [
     "_fmt_helpers",
     "_time_inject",
@@ -153,14 +158,17 @@
   ],
   "calendar_client": [
     "_time_inject",
-    "secrets_paths"
+    "secrets_paths",
+    "trips_snapshot"
   ],
   "cbcr_hypothesis": [
     "_time_inject",
+    "api_spend_log",
     "cbcr_lookup",
     "gp_agent",
     "gp_context",
     "hai_core",
+    "hypothesis_factors",
     "llm_client"
   ],
   "check_contracts": [
@@ -265,6 +273,12 @@
   "desc_translation": [
     "hai_core",
     "llm_client"
+  ],
+  "devops_desk": [
+    "i18n",
+    "infra_config",
+    "notify",
+    "owner_nag"
   ],
   "diagnosis_guard": [
     "pii_census"
@@ -394,17 +408,23 @@
     "_time_inject",
     "belief_contract",
     "config_db",
+    "consult_prep",
     "correlation_gate",
     "doc_translation",
     "food_profile",
     "hai_core",
     "health_db",
+    "hypothesis_factors",
     "i18n",
     "infra_config",
+    "lab_canon",
     "labs_db",
     "llm_client",
+    "notify",
+    "patient_context",
     "profile_reconciler",
-    "secrets_paths"
+    "secrets_paths",
+    "task_agent"
   ],
   "generate_test": [
     "doc_translation"
@@ -475,6 +495,28 @@
     "release_notice",
     "secrets_paths",
     "signal_family"
+  ],
+  "goal_proposals": [
+    "_time_inject",
+    "goal_trials",
+    "hai_core",
+    "health_db",
+    "hypothesis_factors",
+    "llm_client",
+    "patient_context",
+    "pubmed_client"
+  ],
+  "goal_trials": [
+    "_time_inject",
+    "config_db",
+    "health_db",
+    "prediction_core",
+    "region_pack"
+  ],
+  "goal_view": [
+    "_time_inject",
+    "goal_trials",
+    "i18n"
   ],
   "google_calendar_fetcher": [
     "_time_inject",
@@ -585,6 +627,7 @@
     "gp_context",
     "hai_core",
     "health_db",
+    "hypothesis_factors",
     "i18n",
     "llm_client",
     "notify",
@@ -668,9 +711,13 @@
   ],
   "hypothesis_consilium_eval": [
     "_time_inject",
+    "api_spend_log",
+    "assessment_importer",
     "consilium_roster",
     "hai_core",
     "health_db",
+    "hypothesis_factors",
+    "hypothesis_resolution",
     "hypothesis_verdict",
     "i18n",
     "lab_canon",
@@ -681,7 +728,25 @@
     "patient_context",
     "protocol_fit",
     "protocol_outcomes",
+    "task_agent",
     "wellally_consult"
+  ],
+  "hypothesis_factors": [
+    "_time_inject",
+    "assessment_scheduler",
+    "cbcr_hypothesis",
+    "hai_core",
+    "hai_hypotheses",
+    "health_db",
+    "i18n",
+    "labs_db",
+    "llm_client",
+    "memory_facts_db",
+    "metrics_db",
+    "monthly_consilium",
+    "notify",
+    "problems_db",
+    "treatment_db"
   ],
   "hypothesis_lab_linker": [
     "health_db"
@@ -691,6 +756,7 @@
     "hai_hypotheses",
     "health_db",
     "hypothesis_consilium_eval",
+    "hypothesis_factors",
     "i18n",
     "notify"
   ],
@@ -699,6 +765,7 @@
     "assessment_scheduler",
     "hai_core",
     "health_db",
+    "hypothesis_factors",
     "llm_client"
   ],
   "hypothesis_verdict": [
@@ -790,6 +857,7 @@
     "agent_mail",
     "agent_reports_db",
     "agent_signals",
+    "api_spend_log",
     "assessment_importer",
     "assessment_scheduler",
     "belief_contract",
@@ -808,12 +876,14 @@
     "generate_constitutions",
     "genome_db",
     "git_facts",
+    "goal_trials",
     "google_calendar_fetcher",
     "gp_context",
     "hae_checker",
     "hai_core",
     "health_db",
     "heldout_readiness",
+    "hypothesis_factors",
     "i18n",
     "import_medical_events",
     "import_watchdog",
@@ -832,6 +902,7 @@
     "metrics_db",
     "morning_test_summary",
     "norm_documents",
+    "notify",
     "owner_weekly",
     "parked_decisions",
     "pgs_discovery",
@@ -1103,12 +1174,15 @@
   ],
   "monthly_api_report": [
     "_time_inject",
+    "api_spend_log",
     "i18n",
     "model_health_check",
     "notify"
   ],
   "monthly_consilium": [
     "_time_inject",
+    "api_spend_log",
+    "assessment_importer",
     "cbcr_hypothesis",
     "consilium_roster",
     "food_rule_generator",
@@ -1120,9 +1194,11 @@
     "hai_core",
     "hai_hypotheses",
     "health_db",
+    "hypothesis_factors",
     "hypothesis_semantic_check",
     "hypothesis_verdict",
     "i18n",
+    "labs_db",
     "llm_client",
     "notify",
     "patient_context",
@@ -1155,6 +1231,7 @@
     "weekly_digest"
   ],
   "night_investigator": [
+    "_time_inject",
     "hai_core",
     "i18n",
     "llm_client",
@@ -1192,6 +1269,7 @@
   "owner_nag": [
     "_fmt_helpers",
     "_time_inject",
+    "devops_desk",
     "i18n",
     "notify",
     "parked_decisions",
@@ -1200,6 +1278,7 @@
   ],
   "owner_weekly": [
     "_time_inject",
+    "api_waste",
     "i18n",
     "night_cycle",
     "notify",
@@ -1526,6 +1605,10 @@
     "notify",
     "task_agent"
   ],
+  "trips_snapshot": [
+    "config_db",
+    "health_db"
+  ],
   "validate_uc_index": [
     "doc_translation"
   ],
@@ -1546,6 +1629,7 @@
     "_time_inject",
     "config_db",
     "diagnosis_guard",
+    "git_facts",
     "hai_core",
     "i18n",
     "llm_client",
@@ -1556,10 +1640,12 @@
   "wellally_consult": [
     "_fmt_helpers",
     "_time_inject",
+    "api_spend_log",
     "consilium_roster",
     "genome_context",
     "hai_core",
     "health_db",
+    "hypothesis_factors",
     "labs_db",
     "lifestyle_agents",
     "llm_client",

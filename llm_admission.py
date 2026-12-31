@@ -770,7 +770,8 @@ def record_thinking(rows: list[dict], date: str) -> dict:
     llm_client.measured). Строка замера: model, mode, out (токены выхода), sec, think_tok.
     reserve_tokens — наибольшее думание модели на задачах think; время — прямая
     sec = latency + sec_per_token·out по всем вызовам модели и худшее отклонение вверх
-    (slack). Числа только из строк: модель без строк не получает записи."""
+    (slack). Числа только из строк: модель без строк не получает записи. Строка без sec
+    (рабочий вызов из журнала расходов) идёт в запас, но не в прямую времени."""
     import statistics
     import llm_client
     profiles = (llm_client.profiles()["anthropic"].get("thinking") or {}).get("models") or {}
@@ -781,7 +782,8 @@ def record_thinking(rows: list[dict], date: str) -> dict:
             by.setdefault(key, []).append(r)
     out = {}
     for key, rs in sorted(by.items()):
-        x, y = [float(r["out"]) for r in rs], [float(r["sec"]) for r in rs]
+        timed = [r for r in rs if r.get("sec") is not None]
+        x, y = [float(r["out"]) for r in timed], [float(r["sec"]) for r in timed]
         if len(set(x)) < 2:
             continue                     # прямую по одной точке не провести
         b, a = statistics.linear_regression(x, y)
@@ -925,9 +927,9 @@ def _announce(report: dict, ledger: Ledger) -> None:
     import notify
     ok = [f"{r['model']} ({_ROLE_RU[r['role']]})" for r in report["results"] if r["passed"]]
     bad = [f"{r['model']} ({_ROLE_RU[r['role']]})" for r in report["results"] if not r["passed"]]
-    notify.notify_operator(i18n.t("owner.card.models_admitted",
-                                  passed=", ".join(ok) or "—", failed=", ".join(bad) or "—",
-                                  spent=f"{ledger.used:.2f}", cap=f"{ledger.cap:.0f}"))
+    notify.technical("models_admitted", i18n.t("owner.card.models_admitted",
+                                               passed=", ".join(ok) or "—", failed=", ".join(bad) or "—",
+                                               spent=f"{ledger.used:.2f}", cap=f"{ledger.cap:.0f}"), info=True)
 
 
 def set_admission_budget(usd_month: float, price_in: float, price_out: float) -> None:
@@ -965,10 +967,12 @@ if __name__ == "__main__":
     if a.record_thinking:
         rows = [json.loads(line) for line in Path(a.record_thinking).read_text(encoding="utf-8").splitlines()
                 if line.strip() and '"task"' in line]
+        # Модели, которых в этом замере нет, сохраняют прежнюю запись: замер одной не стирает остальные.
+        known = json.loads(_MEASURED_FILE.read_text(encoding="utf-8")).get("models") or {}
         doc = {"_why": ("Замеренные свойства моделей Anthropic: запас под думание и скорость выдачи. "
                         "Пишет llm_admission --record-thinking из замера, руками не правится. "
                         "Читает llm_client.measured: запас — reasoning_reserve, срок вызова — call_timeout."),
-               "models": record_thinking(rows, f"{datetime.now(timezone.utc):%Y-%m-%d}")}  # time-inject: ok
+               "models": {**known, **record_thinking(rows, f"{datetime.now(timezone.utc):%Y-%m-%d}")}}  # time-inject: ok
         _MEASURED_FILE.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print(json.dumps(doc["models"], ensure_ascii=False, indent=1))
         sys.exit(0)

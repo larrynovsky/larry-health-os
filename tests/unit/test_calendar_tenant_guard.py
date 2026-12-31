@@ -22,6 +22,13 @@ import calendar_client as cc
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _calendar_path_only(monkeypatch):
+    """Предмет файла — путь календаря. Без этой подмены поездки брались бы из снимка консьержа
+    в базе, на которой идёт прогон (30.12: снимок владельца на стейджинге дал 7 красных)."""
+    monkeypatch.setattr(cc, "_snapshot_travel", lambda: None)
+
+
 def _write_cache(tmp_path, account, monkeypatch):
     # Дата события — динамическая, в будущем относительно "сейчас". _read_cache
     # рубит завершившиеся (end < now_utc); хардкод конкретной даты делал тест

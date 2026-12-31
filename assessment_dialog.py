@@ -344,7 +344,7 @@ def answer(session_id, item_id, value):
     answers[item_id] = resolved
     db.update_assessment_session(session_id, answers_json=json.dumps(answers, ensure_ascii=False))
     _apply_sink(instrument, item, resolved)
-    ack = ""
+    ack = _on_answer(item, resolved)
     if instrument.get("sink") == "profile":  # видимый результат шага (Diátaxis) — он же проверка
         marks = {"__skipped__": "onboarding.reply.skipped", "__kept__": "onboarding.reply.kept"}
         key = marks.get(resolved) if isinstance(resolved, str) else None
@@ -360,6 +360,16 @@ def answer(session_id, item_id, value):
     header = f"📋 ({n_done + 1}/{total})\n\n"
     keyboard = _build_keyboard(instrument, iid)
     return (ack + header + text, keyboard, False)
+
+
+def _on_answer(item: dict, value) -> str:
+    """Реакция на отдельный ответ — данными пункта (on_answer: min, message, params), не кодом.
+    PHQ-9 п.9 (мысли о смерти/самоповреждении): ненулевой ответ без реакции хуже незаданного вопроса —
+    решение владельца 27.12, вариант А: сразу спокойное сообщение, отметка врачу — в импортёре."""
+    rule = item.get("on_answer")
+    if not rule or isinstance(value, bool) or not isinstance(value, (int, float)) or value < rule.get("min", 1):
+        return ""
+    return i18n.t(rule["message"], **(rule.get("params") or {})) + "\n\n"
 
 
 def get_active(chat_id):

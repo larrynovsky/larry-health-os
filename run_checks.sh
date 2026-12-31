@@ -269,7 +269,7 @@ if [[ "$SCHEDULED" == "true" ]]; then
         # E1r (2026-07-23): recovery-пинг. Если прошлый прогон был красным — закрываем петлю.
         if [ -f "$_PYTEST_FAIL_STATE" ]; then
             _PREV_FAIL="$(cat "$_PYTEST_FAIL_STATE" 2>/dev/null)"
-            "$PY" -c 'import notify, i18n; notify.weekly(i18n.t("owner.weekly.green"))' 
+            "$PY" -c 'import notify, i18n; notify.technical("pytest_green", i18n.t("owner.weekly.green"), info=True, otherwise=notify.weekly)' 
             rm -f "$_PYTEST_FAIL_STATE"
         fi
         rm -f "$SCRIPT_DIR/logs/pytest_failed_state.tsv"   # зелёный обнуляет хронику

@@ -27,7 +27,7 @@ _K8_KEYS = (
     "food_rule_review.summary.unchanged", "food_rule_review.summary.proposed",
     "food_rule_review.summary.floor_failed", "food_rule_review.summary.changed",
     "food_rule_review.summary.removed", "food_rule_review.summary.rejected",
-    "food_rule_review.summary.jargon", "constitutions.notice.alert_review",
+    "food_rule_review.summary.jargon", "constitutions.notice.updated",
     "hypothesis_consilium.error.timeout", "hypothesis_consilium.error.no_revision",
     "hypothesis_resolution.error.consilium", "hypothesis_resolution.error.detail",
     "monthly_consilium.notice.new_hypothesis", "monthly_consilium.notice.supporters",
@@ -79,7 +79,8 @@ def test_k8_dictionary_snapshot_placeholders_and_person_vocabulary():
     # Original literals preserved except the forbidden constitution term in the notice.
     # 29.09, приёмка: «Ревью алертов … Домены» → «Разбор предупреждений … Разделы» (внутренняя лексика).
     # 04.10, think-return: «не ответил за 90 секунд» → срок из замера модели (90 с больше не литерал).
-    assert hashlib.sha256(snapshot.encode()).hexdigest() == "c7712143bf7135b45d4bfc6ee0cf00a13b5fd519a18d60ed915ad12493758cfc"
+    # 27.12: разбор порогов человеку не шлём — вместо alert_review строка constitutions.notice.updated.
+    assert hashlib.sha256(snapshot.encode()).hexdigest() == "7cee5750e1a03d9e1d982119ceb48546560ff01e43fa666ef62988009f37124a"
     for key in _K8_KEYS:
         fields = [sorted((field, spec, conv) for _, field, spec, conv
                          in Formatter().parse(tables[lang][key]) if field is not None)
@@ -138,7 +139,9 @@ def test_k8_monthly_notice_uses_tenant_language_in_body_and_button(monkeypatch):
         _notify_specialist=delivery, notice_keyboard=lambda mid, lang=None: ("kb", mid, lang)))
     actions = SimpleNamespace(button=lambda *args: args, keyboard=lambda buttons: buttons)
     monkeypatch.setitem(sys.modules, "bot", SimpleNamespace(actions=actions))
-    ns = _k8_function_namespace("monthly_consilium.py", {"_notify_consilium_hypothesis"})
+    # Судья отсутствия в момент отправки (28.12): здесь он ничего не находит — проверяется язык, не судья.
+    monkeypatch.setitem(sys.modules, "cbcr_hypothesis", SimpleNamespace(_absence_hits=lambda payload: []))
+    ns = _k8_function_namespace("monthly_consilium.py", {"notify_consilium_hypothesis", "_mark_absence"})
     causes = [{"cause": f"fixture cause {i}", "how_to_check": f"fixture check {i}",
                "supported_by": ["fixture supporter"] if i % 2 else []} for i in range(5)]
     hypothesis = {"patient_view": {"possible_causes": causes, "noticed": "fixture observation",
@@ -152,7 +155,7 @@ def test_k8_monthly_notice_uses_tenant_language_in_body_and_button(monkeypatch):
         lang = language or "ru"
         tr = lambda suffix, **kw: translator.t("monthly_consilium.notice." + suffix, lang, **kw)
         for hyp in ({}, hypothesis, {**hypothesis, "theme": "fixture theme"}):
-            ns["_notify_consilium_hypothesis"](7, hyp)
+            ns["notify_consilium_hypothesis"](7, hyp)
             pv, consensus = hyp.get("patient_view", {}), hyp.get("consensus", {})
             expected_causes = "".join(tr("cause", cause=c["cause"], check=c["how_to_check"],
                 supporters=tr("supporters", supporters=", ".join(c["supported_by"]))
@@ -221,11 +224,14 @@ def test_k8_consilium_errors_switch_language(monkeypatch):
     db = SimpleNamespace(get_memory=Mock(), save_hypothesis_outcome=Mock())
     client = SimpleNamespace(messages=SimpleNamespace(create=AsyncMock(side_effect=asyncio.TimeoutError)))
     ns = _k8_function_namespace("hypothesis_consilium_eval.py",
-        {"evaluate_hypothesis_via_consilium", "_call_eval_coordinator_async"},
+        {"evaluate_hypothesis_via_consilium", "_call_eval_coordinator_async", "_arbiter_complete"},
         i18n=translator, db=db, _json=json, asyncio=asyncio, log=Mock(),
+        api_spend_log=__import__("api_spend_log"),
         hai_core=SimpleNamespace(get_model=lambda role: "fixture model", answer_language=lambda: ""),
         llm_client=SimpleNamespace(guarded_client=lambda **kw: client),
+        hypothesis_factors=SimpleNamespace(RULE="", ground_report=lambda text: text),
         _COORDINATOR_EVAL_PROMPT="fixture prompt", _build_eval_data_package=Mock(return_value="fixture data"),
+        _questionnaires_block=lambda: [], _known_tasks_block=lambda memory_id: [],
         _run_eval_round=AsyncMock(return_value={}), _arbiter_extract_verdict=Mock())
     coordinator = ns["_call_eval_coordinator_async"]
     for lang in ("ru", "en", "ru"):
@@ -276,24 +282,17 @@ def test_k8_resolution_errors_keep_stored_and_returned_contracts(monkeypatch):
 
 
 def test_k8_constitution_notice_uses_tenant_profile(monkeypatch):
+    """27.12: после пересборки человеку уходит одна строка — без разбора порогов и имён из кода."""
     profile = {}
     translator = _k8_translator(monkeypatch, profile)
-    db = SimpleNamespace(get_constitution=Mock(return_value={"body_md": "## What changed\nfixture changes"}),
-                         get_active_protocols=Mock(return_value=[]), get_conn=MagicMock())
-    monkeypatch.setitem(sys.modules, "health_db", db)
-    client = SimpleNamespace(messages=SimpleNamespace(create=Mock(return_value=
-        SimpleNamespace(content=[SimpleNamespace(text="fixture review")]))))
     delivery = Mock(return_value=True)
-    ns = _k8_function_namespace("generate_constitutions.py", {"_run_alert_review"},
-        i18n=translator, DOMAINS={"fixture": {"title": "fixture domain"}},
-        _CHANGED_HEADS=("## What changed",), _build_alert_config_excerpt=lambda: "fixture config",
-        _load_epistemic=lambda: "", llm_client=SimpleNamespace(guarded_client=lambda: client,
-                                    answer_text=__import__("llm_client").answer_text),
-        hai_core=SimpleNamespace(get_model=lambda role: "fixture model"),
-        get_today=lambda: date(2099, 1, 1), get_now=lambda: datetime(2099, 1, 1),
-        _tg_notify=delivery)
-    for lang in ("ru", "en", "ru"):
+    ns = _k8_function_namespace("generate_constitutions.py", {"_announce_update"},
+                                i18n=translator, _tg_notify=delivery,
+                                _brief_items=lambda targets: ([], {}), _brief_keyboard=lambda saved: None)
+    for lang, names in (("ru", "Сон, Питание"), ("en", "Sleep, Nutrition"), ("ru", "Сон, Питание")):
         profile["identity.language"] = lang
-        ns["_run_alert_review"](["fixture"])
-        delivery.assert_called_with(translator.t(
-            "constitutions.notice.alert_review", lang, domains="fixture", review="fixture review"))
+        ns["_announce_update"](["sleep", "nutrition"])
+        text = translator.t("constitutions.notice.updated", lang, domains=names)
+        delivery.assert_called_with(text, None, markdown=False)
+        assert "\n" not in text and "DOMAIN_SIGNALS" not in text
+    assert delivery.call_count == 3

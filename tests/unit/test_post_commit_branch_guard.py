@@ -42,6 +42,9 @@ case "$1 $2" in
   "push studio")        sleep "${SLOW_DEPLOY:-0}"
                         echo "ЗАГЛУШКА-PUSH-ВЫВОД"
                         echo "push" >> "$MARKER"
+                        [[ -n "$FAKE_PUSH_SAY" ]] && echo "$FAKE_PUSH_SAY"
+                        # Рвётся первые FAKE_PUSH_DROPS раз, дальше проходит.
+                        [[ -n "$FAKE_PUSH_DROPS" ]] && { [ "$(grep -c push "$MARKER")" -gt "$FAKE_PUSH_DROPS" ]; exit; }
                         exit "${FAKE_PUSH_RC:-0}";;
 esac
 exit 0
@@ -55,6 +58,9 @@ FAKE_SSH = """#!/bin/bash
 echo "ЗАГЛУШКА-SSH-ВЫВОД"
 echo "ssh" >> "$MARKER"
 echo "$*" >> "$MARKER.cmds"
+if [[ -n "$FAKE_SSH_DROP" && "$*" == *"$FAKE_SSH_DROP"* ]]; then
+  echo x >> "$MARKER.drops"; [ "$(wc -l < "$MARKER.drops")" -le 2 ] && exit 255
+fi
 if [[ "$*" == *__RUNTIME__* ]]; then echo "__RUNTIME__${FAKE_OWNER_RUNTIME}"; fi
 # Сбой записывается через notify.fault на Studio, без сообщения владельцу.
 # Отмечаем её ОТДЕЛЬНО от прочих вызовов ssh: без этой строки оракулы ниже
@@ -75,7 +81,7 @@ HookRun = collections.namedtuple("HookRun", "marker stdout log cmds rc", default
 
 def _run_hook(branch, timeout=30.0, slow=0, msg=None, push_rc=0,
               dirty="", ssh_dead=False, norepo=False, no_remote=False, owner_rt="",
-              deployed="", changed=""):
+              deployed="", changed="", extra=None):
     """Исполняет хук в изолированном дереве. Возвращает (маркер, stdout хука).
 
     Маркер читается СРАЗУ после возврата хука, без ожидания. Так и задумано:
@@ -117,7 +123,7 @@ def _run_hook(branch, timeout=30.0, slow=0, msg=None, push_rc=0,
                    # Пауза ретрая — 0: тест судит КЛАССИФИКАЦИЮ, а не то, что
                    # bash умеет спать. 25 с × 3 теста = 75 с в каждом pre-commit
                    # за факт, который не проверяется.
-                   DEPLOY_RETRY_SLEEP="0")
+                   DEPLOY_RETRY_SLEEP="0", DEPLOY_SSH_SLEEP="0", **(extra or {}))
 
         res = subprocess.run(["bash", str(hook)], env=env, cwd=str(tmp),
                              capture_output=True, text=True, timeout=timeout)
@@ -434,3 +440,32 @@ def test_упавший_push_не_отчитывается_успехом():
         assert run.rc != 0, f"push упал ({name}), а хук вернул 0 — закрытие нити снова соврёт «задеплоена»"
     ok = _run_hook("main")
     assert ok.rc == 0, f"успешный push вернул {ok.rc}: хук отказывает всегда\n{ok.stdout[-800:]}"
+
+
+# ── Плохая связь (27.12, нить modem-close) ───────────────────────────────────
+def test_закрытие_повторяет_push_дольше_обычного_коммита():
+    """Слияние уже в main: на рвущейся сети push обязан дождаться связи. Обычному коммиту — две попытки."""
+    r = _run_hook("main", extra={"FAKE_PUSH_DROPS": "4", "DEPLOY_PUSH_TRIES": "12"})
+    assert r.rc == 0 and r.marker.count("push") == 5, r.stdout[-800:]
+    r = _run_hook("main", extra={"FAKE_PUSH_DROPS": "4"})
+    assert r.rc != 0 and r.marker.count("push") == 2, r.stdout[-800:]
+
+
+def test_отвергнутый_push_не_повторяется_до_упора():
+    """«rejected» — ответ Studio, а не обрыв: повторять его минутами незачем."""
+    r = _run_hook("main", push_rc=1, extra={"DEPLOY_PUSH_TRIES": "12",
+                                            "FAKE_PUSH_SAY": " ! [rejected] main -> main"})
+    assert r.rc != 0 and r.marker.count("push") == 2, r.marker
+
+
+def test_обрыв_ssh_на_рестарте_повторяется_а_не_оставляет_старый_код():
+    r = _run_hook("main", extra={"FAKE_SSH_DROP": "bot.partner"})
+    assert r.cmds.count("bot.partner") == 3 and "partner bot restart OK" in r.stdout, r.stdout[-800:]
+
+
+def test_каждый_выход_в_сеть_с_keepalive():
+    """Без keepalive мёртвый канал висит вечно, держа замок и очередь закрытий (C-178)."""
+    r = _run_hook("main")
+    calls = [l for l in r.cmds.splitlines() if "launchctl" in l or "__RUNTIME__" in l]
+    assert calls and all("ServerAliveInterval=15" in l for l in calls), r.cmds
+    assert 'export GIT_SSH_COMMAND="ssh $_SSH_OPTS"' in HOOK_SRC.read_text(encoding="utf-8")

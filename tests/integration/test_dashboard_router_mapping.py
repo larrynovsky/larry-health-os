@@ -54,7 +54,7 @@ def test_api_events_router_has_correct_endpoints():
 def test_views_router_has_core_get_pages():
     paths = _routes_in_router("dashboard_routers.views")
     expected_pages = {
-        "/", "/profile", "/hypotheses", "/protocols", "/tasks", "/problems",
+        "/", "/profile", "/hypotheses", "/protocols", "/goals", "/tasks", "/problems",
         "/medical-record", "/labs", "/constitutions",
         "/constitutions/{slug}", "/audit",
     }

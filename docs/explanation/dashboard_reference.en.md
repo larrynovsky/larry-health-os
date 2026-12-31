@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/dashboard_reference.md sha256:5d9ef1c54685 -->
+<!-- translation-of: docs/explanation/dashboard_reference.md sha256:db20f5c22af0 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](dashboard_reference.md)
@@ -32,10 +32,11 @@ Reference document: facts without rationale. Rationale — in `docs/explanation/
 
 | Path | Template | Data source |
 |---|---|---|
-| `/` | `home.html` | "Getting started": `getting_started.board()` — state of 17 opportunities from tenant data, catalog `methodology/getting_started.yaml` (from 02.10.2026); below, collapsed counts from 11 tables; weekday/today_meta, epigraph from `patient_profile.identity.epigraph` |
+| `/` | `home.html` | "Getting started": `getting_started.board()` — state of 17 opportunities from tenant data, catalog `methodology/getting_started.yaml` (from 02.10.2026); below, collapsed counts from 12 tables; weekday/today_meta, epigraph from `patient_profile.identity.epigraph` |
 | `/profile` | `profile.html` | `patient_profile` grouped by `category` |
 | `/hypotheses` | `hypotheses.html` | `memory WHERE category='hypothesis'`, JSON payload in `value` |
 | `/protocols` | `protocols.html` | `protocols`, sorted `status DESC, created_at DESC` |
+| `/goals` | `goals.html` | `goal_view.goals_page()` — goals, the running trial and past ones; read-only, no averages for a running trial |
 | `/tasks` | `tasks.html` | `tasks WHERE status IN (open, snoozed, answered)` |
 | `/problems` | `problems.html` | `problem_list`, sorted active→watch→other |
 | `/labs` | `labs.html` | `lab_results` — latest per test + recent 50 |
@@ -46,7 +47,7 @@ Reference document: facts without rationale. Rationale — in `docs/explanation/
 
 - `base.html` — shell (header + sidebar + content + footer), includes `sidebar.html`
 - `sidebar.html` — partial with 4 groups: "today · managing · listening · reference". Active item by `request.url.path.startswith(...)`
-- 13 page templates above extend `base.html`
+- 14 page templates above extend `base.html`
 
 ## Toscana design system
 
@@ -93,6 +94,7 @@ Globals:
 | `patient_profile` | KV facts about the patient | `/profile`, `epigraph` on `/` |
 | `memory (category='hypothesis')` | hypotheses | `/hypotheses` |
 | `protocols` | behavioral protocols | `/protocols` |
+| `goals`, `goal_trials` | goals and trials | `/goals` |
 | `tasks` | tasks (from agent / manual) | `/tasks` |
 | `problem_list` | active problems | `/problems` |
 | `periods` | clinical phases | `/events` (timeline) |

@@ -1391,6 +1391,24 @@ CREATE TABLE IF NOT EXISTS protocol_adherence (
             CHECK(period_from <= period_to),
             UNIQUE(protocol_id, period_from, period_to));
 
+CREATE TABLE IF NOT EXISTS task_decision_misses (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id TEXT NOT NULL,
+            peer       TEXT NOT NULL,
+            task_id    INTEGER NOT NULL,
+            reason     TEXT NOT NULL,
+            line       TEXT NOT NULL,
+            at         TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE(message_id, task_id));
+
+CREATE TABLE IF NOT EXISTS trip_snapshots (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id   TEXT NOT NULL UNIQUE,
+            peer         TEXT NOT NULL,
+            generated_at TEXT NOT NULL,
+            trips_json   TEXT NOT NULL CHECK(json_valid(trips_json) AND json_type(trips_json) = 'array'),
+            received_at  TEXT NOT NULL DEFAULT (datetime('now')));
+
 CREATE TABLE IF NOT EXISTS protocol_fit_checks (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,
             protocol_id   INTEGER NOT NULL REFERENCES protocols(id),
@@ -1406,6 +1424,57 @@ CREATE TABLE IF NOT EXISTS protocol_fit_checks (
             delivered_at  TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_protocol_fit_open
             ON protocol_fit_checks(protocol_id) WHERE delivered_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS goals (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            wish         TEXT NOT NULL,
+            status       TEXT NOT NULL CHECK(status IN ('new','proposed','active','paused','reached','closed')),
+            metric       TEXT,
+            sign         INTEGER CHECK(sign IN (-1,1)),
+            target       REAL,
+            proposal     TEXT,
+            model_input  TEXT,
+            comment      TEXT,
+            fails        INTEGER NOT NULL DEFAULT 0,
+            next_try_at  TEXT,
+            resumed_at   TEXT,
+            created_at   TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS goal_trials (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            goal_id      INTEGER NOT NULL REFERENCES goals(id),
+            status       TEXT NOT NULL CHECK(status IN ('proposed','doctor','running','returning','answering',
+                                                        'done','declined','stopped','stalled')),
+            proposal     TEXT NOT NULL,
+            model_input  TEXT,
+            nights       INTEGER NOT NULL CHECK(nights > 0),
+            lag_nights   INTEGER NOT NULL CHECK(lag_nights >= 0),
+            with_return  INTEGER NOT NULL,
+            needs_doctor INTEGER NOT NULL,
+            protocol_id  INTEGER REFERENCES protocols(id),
+            started_on   TEXT,
+            phase_from   TEXT,
+            threshold    REAL,
+            before_from  TEXT,
+            before_to    TEXT,
+            before_mean  REAL,
+            during_mean  REAL,
+            after_mean   REAL,
+            compliance   TEXT CHECK(compliance IN ('most','half','rarely')),
+            verdict      TEXT CHECK(verdict IN ('helped','no','worse','unclear')),
+            kept         INTEGER NOT NULL DEFAULT 0,
+            comment      TEXT,
+            created_at   TEXT NOT NULL,
+            ended_at     TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_goal_trials_open ON goal_trials(goal_id)
+            WHERE status IN ('proposed','doctor','running','returning','answering');
+CREATE TABLE IF NOT EXISTS goal_messages (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            goal_id      INTEGER NOT NULL REFERENCES goals(id),
+            trial_id     INTEGER NOT NULL DEFAULT 0,
+            kind         TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            sent_at      TEXT,
+            UNIQUE(goal_id, trial_id, kind));
 
 CREATE TABLE IF NOT EXISTS protocol_predictions (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,

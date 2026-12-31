@@ -17,6 +17,13 @@ from unittest.mock import patch, MagicMock
 pytestmark = pytest.mark.integration
 
 
+@pytest.fixture(autouse=True)
+def _factors_known(monkeypatch):
+    """Проверка факторов (модель) — предмет tests/unit/test_hypothesis_factors.py; здесь редакция чистая."""
+    import hypothesis_factors
+    monkeypatch.setattr(hypothesis_factors, "ground_revision", lambda revised: revised)
+
+
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 def _add_hyp(db, payload: dict, active: int = 1) -> int:

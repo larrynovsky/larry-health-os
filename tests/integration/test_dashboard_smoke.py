@@ -13,7 +13,7 @@ pytestmark = pytest.mark.integration
 # ── GET endpoints ──────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("path", [
-    "/", "/profile", "/hypotheses", "/protocols", "/tasks",
+    "/", "/profile", "/hypotheses", "/protocols", "/goals", "/tasks",
     "/problems", "/proposals",
     "/labs", "/constitutions", "/audit",
     "/medical-record",

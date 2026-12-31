@@ -483,6 +483,17 @@ subsystems:
         restart_safe: false
         restart_safe_note: applies patches; interruption = partial apply
         restart_safe_by: project_claude_agent_review_2026-11-02
+      - label: com.larry.health.devops-desk
+        plist: ~/Library/LaunchAgents/com.larry.health.devops-desk.plist
+        state: loaded
+        schedule: every 600 s
+        program: /opt/homebrew/bin/python3.11 ~/health_scripts/devops_desk.py run
+        workdir: ~/health_scripts
+        log: ~/Library/Logs/health-devops-desk.log
+        map_confidence: high
+        restart_safe: true
+        restart_safe_note: state is saved after each accepted letter; an interrupted pass may repeat one letter
+        restart_safe_by: marvin-desk thread 2026-12-27
       - label: com.larry.health.owner-nag
         plist: ~/Library/LaunchAgents/com.larry.health.owner-nag.plist
         state: not_loaded
@@ -1036,6 +1047,7 @@ retention_policy_proposals:
   before_discovery: auto-managed (0 at rest / 1 during a run in ~/.health_reference/snapshots/); never delete a leftover
   daily_db_backups: 30 d
   ~/health_staging_runs/run.*: 30 d if no job references it
+  ~/health_staging_runs/close.*: auto-managed (scripts/test_on_studio.sh removes its own on exit and abandoned ones at the next thread closing)
   ~/health_staging: 'never_touch: health.db with live WAL'
   ~/health_data: owner decision
 agent_corrections_open:

@@ -1,0 +1,119 @@
+{
+  "id": "phq9",
+  "name": "PHQ-9 — Patient Health Questionnaire",
+  "title_ru": "Настроение (PHQ-9)",
+  "version": "v1.0_official_ru",
+  "source": "Pfizer PHQ Screeners — официальный перевод «Russian for Russia» (Spitzer, Williams, Kroenke; образовательный грант Pfizer Inc.; «Воспроизведение, перевод, показ и распространение разрешены»). Копия: https://www.ecfs.eu/sites/default/files/general-content-files/working-groups/Mental%20Health/PHQ9_Russian%20for%20Russia.pdf, sha256 304c429fe25a5ba918cae730e0d3de14b14b31935c88aff9a636f6ad3838ec78, снято 2026-12-27",
+  "validation_status": "official_translation_ru",
+  "cadence_days": 30,
+  "cadence_offset_days": 0,
+  "recall_period": "past_2_weeks",
+  "response_scale": {
+    "min": 0,
+    "max": 3,
+    "labels": {
+      "0": "Ни разу",
+      "1": "Несколько дней",
+      "2": "Более недели",
+      "3": "Почти каждый день"
+    }
+  },
+  "items": [
+    {
+      "id": "q1",
+      "text": "Вам не хотелось ничего делать",
+      "subscale": "total"
+    },
+    {
+      "id": "q2",
+      "text": "У Вас было плохое настроение, Вы были подавлены или испытывали чувство безысходности",
+      "subscale": "total"
+    },
+    {
+      "id": "q3",
+      "text": "Вам было трудно заснуть, у Вас был прерывистый сон, или Вы слишком много спали",
+      "subscale": "total"
+    },
+    {
+      "id": "q4",
+      "text": "Вы были утомлены, или у Вас было мало сил",
+      "subscale": "total"
+    },
+    {
+      "id": "q5",
+      "text": "У Вас был плохой аппетит, или Вы переедали",
+      "subscale": "total"
+    },
+    {
+      "id": "q6",
+      "text": "Вы плохо о себе думали: считали себя неудачником (неудачницей), или были в себе разочарованы, или считали, что подвели свою семью",
+      "subscale": "total"
+    },
+    {
+      "id": "q7",
+      "text": "Вам было трудно сосредоточиться (например, на чтении газеты или на просмотре телепередач)",
+      "subscale": "total"
+    },
+    {
+      "id": "q8",
+      "text": "Вы двигались или говорили настолько медленно, что окружающие это замечали? Или, наоборот, Вы были настолько суетливы или взбудоражены, что двигались гораздо больше обычного",
+      "subscale": "total"
+    },
+    {
+      "id": "q9",
+      "text": "Вас посещали мысли о том, что Вам лучше было бы умереть, или о том, чтобы причинить себе какой-нибудь вред",
+      "subscale": "total",
+      "on_answer": {
+        "min": 1,
+        "message": "assessment.safety.self_harm"
+      }
+    }
+  ],
+  "subscales": [
+    {
+      "id": "total",
+      "items": [
+        "q1",
+        "q2",
+        "q3",
+        "q4",
+        "q5",
+        "q6",
+        "q7",
+        "q8",
+        "q9"
+      ],
+      "direction": "symptom_higher_worse",
+      "label_ru": "итог"
+    },
+    {
+      "id": "selfharm",
+      "items": [
+        "q9"
+      ],
+      "direction": "symptom_higher_worse",
+      "label_ru": "пункт 9 (мысли о смерти или самоповреждении)",
+      "aux": true,
+      "status_at_raw": {
+        "min": 1,
+        "status": "high"
+      }
+    }
+  ],
+  "scoring_formula": "total = sum(q1..q9), 0–27; 0–4 минимальная, 5–9 лёгкая, 10–14 умеренная, 15–19 умеренно тяжёлая, 20–27 тяжёлая. Пункт 9 ≥1 — отдельная отметка врачу независимо от суммы. Вопрос о трудностях в жизни (10-й, без баллов) не задаётся",
+  "thresholds": {
+    "mild": 5,
+    "moderate": 10,
+    "moderately_severe": 15,
+    "severe": 20
+  },
+  "threshold_labels_ru": {
+    "below": "минимальная выраженность",
+    "mild": "лёгкая",
+    "moderate": "умеренная",
+    "moderately_severe": "умеренно тяжёлая",
+    "severe": "тяжёлая"
+  },
+  "shadow_rules": [],
+  "wording_version_hash": "phq9_official_ru_2026-12-27"
+}

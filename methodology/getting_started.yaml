@@ -127,7 +127,7 @@ capabilities:
 
   - id: hyp
     group: time
-    intent: [hypothesis_experiment, consilium, protocol_outcomes, protocol_fit, prediction_core, hypothesis_verdict]
+    intent: [hypothesis_experiment, consilium, protocol_outcomes, protocol_fit, prediction_core, hypothesis_verdict, hypothesis_factors]
     title: {ru: "Гипотезы о причинах", en: "Hypotheses about causes"}
     sub: {ru: "/hypotheses", en: "/hypotheses"}
     need: {ru: "Недели данных прибора и медкарта", en: "Weeks of device data and a medical record"}
@@ -176,6 +176,7 @@ skip_intent:
   data_ingestion: "устройство хранения, а не возможность; видна через карточки источников"
   agent_signals: "письма персональному ассистенту — только где задан адресат agent_mail.assistant (установка владельца); включать на этой странице нечего"
   memory_temporal_axis: "свойство памяти бота, человеку нечего дать"
+  goal_trials: "цели и пробы выключены по умолчанию (goals.enabled); карточка нужна, когда их включат не только у владельца"
   self_monitoring: "система стережёт себя сама; поломки видны красными карточками"
   multitenancy: "второй человек — отдельная установка дашборда со своей главной"
   lab_canon_units: "правило словаря анализов; видно через карточку анализов и очередь проверки"

@@ -27,7 +27,7 @@ TOPICS: dict[str, dict] = {
                  "authority_source": "device_gps"},  # GPS (5:00 локально) — единственный авторитет локации; conversation/backfill демот
     "travel": {"kind": "event",
                "fact_keys": ("travel_plans", "upcoming_travel", "travel_plan"),
-               "calendar": True},   # поездки — ТОЛЬКО из Google Calendar (calendar_client), решение владельца 15.11
+               "calendar": True},   # поездки — calendar_client: снимок консьержа (30.12), без снимка — календарь (15.11)
 }
 
 
@@ -195,12 +195,24 @@ def _render_calendar(topic: str, events: list) -> list[str]:
     from _time_inject import get_today
     today = get_today().isoformat()
     out = []
+    import calendar_client
+    snap_at = calendar_client.snap_at_label()
+    src = f"по снимку консьержа от {snap_at}" if snap_at else "по общему календарю (кто летит — не проверено)"
     for e in events[:_CALENDAR_TRIPS_MAX]:
         a, z = e["start_date"], e.get("end_date") or e["start_date"]
         span = _ru_span(a, z)
-        st = ("по календарю идёт сейчас — что поездка началась, не подтверждено" if a <= today
+        st = (f"{'по снимку' if snap_at else 'по календарю'} идёт сейчас — что поездка началась, не подтверждено"
+              if a <= today
               else "планируется")
-        out.append(f"- {_TOPIC_RU.get(topic, topic)} по календарю: {e['title']}, {span} — {st}")
+        out.append(f"- {_TOPIC_RU.get(topic, topic)} {src}: {e['title']}, {span} — {st}")
+    if snap_at:   # снимок — полный список поездок владельца; горизонт календаря к нему не относится
+        if not events:
+            out.append(f"- {_TOPIC_RU.get(topic, topic)}: поездок владельца нет ({src}); "
+                       f"рейсы в календаре — не его")
+        elif len(events) > _CALENDAR_TRIPS_MAX:
+            out.append(f"- {_TOPIC_RU.get(topic, topic)}: … и ещё {len(events) - _CALENDAR_TRIPS_MAX} позже — "
+                       f"спроси query_calendar(travel_only)")
+        return out
     if len(events) > _CALENDAR_TRIPS_MAX:
         out.append(f"- {_TOPIC_RU.get(topic, topic)}: … и ещё {len(events) - _CALENDAR_TRIPS_MAX} позже — "
                    f"спроси query_calendar(travel_only), прежде чем говорить, что поездки нет")

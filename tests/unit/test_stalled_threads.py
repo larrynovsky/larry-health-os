@@ -209,3 +209,40 @@ def test_stalled_mail_and_card_use_plain_choices(env, monkeypatch):
         assert "Варианты:" in text and "Если промолчишь" in text
         assert text.count("• ") >= 2
         assert "docs/" not in text and "коммит" not in text and "§" not in text
+
+
+# ── Долг за 90 немых ночей не вытесняет остальные решения (30.12) ──────────────
+
+def _many(env, monkeypatch, n):
+    rows = "".join(f"| `t{i:02d}` | работа {i} | `t{i:02d}@x` | paused |\n" for i in range(n))
+    (env / "INDEX.md").write_text(rows, encoding="utf-8")
+    _patch_activity(monkeypatch, {f"t{i:02d}": TODAY - _dt.timedelta(days=10 + i) for i in range(n)})
+    return _patch_mail(monkeypatch)
+
+
+def test_backlog_reaches_the_desk_in_portions_longest_first(env, monkeypatch):
+    sent = _many(env, monkeypatch, 8)
+    out = nc._stalled_threads(TODAY)
+    assert (out["stalled_seen"], out["stalled_new"], out["stalled_waiting"]) == (8, nc.STALLED_OPEN_MAX, 3)
+    on_desk = {g["id"] for g in pd.list_open(TODAY)}
+    assert on_desk == {f"thread-stalled:t{i:02d}" for i in range(3, 8)}
+    assert "с прошлых недель: 3" in sent[0][1], "ждущие названы числом, не спрятаны"
+    nc._stalled_threads(TUESDAY)
+    assert {g["id"] for g in pd.list_open(TUESDAY)} == on_desk, "вторая ночь стол не меняет"
+
+
+def test_owner_answer_is_not_asked_again_next_night_and_frees_the_place(env, monkeypatch):
+    from _time_inject import clear_test_clock, set_test_clock
+    _many(env, monkeypatch, 8)
+    nc._stalled_threads(TODAY)
+    set_test_clock(f"{TODAY}T12:00")
+    try:
+        pd.record_decision("thread-stalled:t07", "добить")
+        pd.defer("thread-stalled:t06", TODAY + _dt.timedelta(days=30))
+    finally:
+        clear_test_clock()
+    nc._stalled_threads(TUESDAY)
+    on_desk = {g["id"] for g in pd.list_open(TUESDAY)}
+    assert on_desk == {f"thread-stalled:t{i:02d}" for i in range(1, 6)}
+    nc._stalled_threads(TODAY + _dt.timedelta(days=nc.STALLED_DAYS + 1))
+    assert len(pd.list_open(TODAY + _dt.timedelta(days=8))) == nc.STALLED_OPEN_MAX

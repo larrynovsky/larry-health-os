@@ -51,6 +51,7 @@ services:
   com.larry.health.code-watcher: "host: мастерская разработчика — гоняет тесты на правку исходников машины"
   com.larry.health.uncommitted-watchdog: "host: сторожит незакоммиченное в git-дереве машины, не данные"
   com.larry.health.agent-mail-bridge: "host: мост почты агентов — почтамт infra живёт на хосте и не удостоверяет отправителя, контейнеру его не дают; контейнер видит только свой каталог моста (нить agent-post, 05.11)"
+  com.larry.health.devops-desk: "host: стол DevOps-агента — почтамт infra живёт на хосте, контейнер его не видит; карточки и журнал читает из контейнера (docker exec)"
   com.larry.healthbot.morningwake: "host: caffeinate держит Мак бодрым к утреннему циклу; в контейнере смысла нет"
   com.larry.health.import-poll: "none: приём из папки iCloud владельца; iCloud в контейнер не едет — решение владельца 29.09: в контейнере документы — только через бота (incoming → lab-intake)"
   com.larry.health.watcher: "none: приём из папки iCloud владельца; iCloud в контейнер не едет — решение владельца 29.09: в контейнере документы — только через бота (incoming → lab-intake)"
@@ -68,6 +69,7 @@ host_outputs:
   com.larry.health.night-repair: []        # стол читает сама через docker exec; контейнер её не видит
   com.larry.health.code-watcher: []        # мастерская разработчика
   com.larry.health.agent-mail-bridge: [~/agent_mail/owner]   # бот: входящие письма и квитанции отправки («~/» — от дома хоста)
+  com.larry.health.devops-desk: []         # отметку кладёт в logs/ контейнера сама через docker exec
   com.larry.healthbot.morningwake: []      # caffeinate, данных нет
   com.larry.health.import-poll: []         # в Докере не существует (iCloud не едет)
   com.larry.health.watcher: []             # в Докере не существует (iCloud не едет)

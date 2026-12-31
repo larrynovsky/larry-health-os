@@ -44,3 +44,17 @@ def test_qualitative_row_does_not_break_the_package(db, clock):
     import wellally_consult as wc
     pkg = wc._build_data_package(end_date=date(2026, 9, 12), period_days=7)
     assert "Blood_group" in pkg
+
+
+def test_each_result_carries_its_date_and_norm(db, clock):
+    """27.12: дата стояла одна на весь блок, и старый анализ читался как свежий; норма «до N»
+    печаталась как «None–N». Значения выдуманы."""
+    clock.set("2031-05-20")
+    _minimal_identity(db)
+    db.add_lab_result("2031-05-10", "PSA", 1.0, unit="ng/ml", ref_high=3.0)
+    db.add_lab_result("2030-02-01", "Insulin", 6.0, unit="мкЕд/мл", ref_low=2.0, ref_high=5.0)
+    import wellally_consult as wc
+    pkg = wc._build_data_package(end_date=date(2031, 5, 19), period_days=7)
+    psa, ins = (next(ln for ln in pkg.splitlines() if n in ln) for n in ("PSA", "Insulin"))
+    assert "2031-05-10" in psa and "(норма до 3.0)" in psa and "ВНЕ НОРМЫ" not in psa
+    assert "2030-02-01" in ins and "(норма 2.0–5.0) ⚠ ВНЕ НОРМЫ" in ins

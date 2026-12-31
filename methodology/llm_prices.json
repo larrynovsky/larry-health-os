@@ -1,0 +1,71 @@
+{
+ "_about": "Цены моделей Anthropic, USD за миллион токенов (вход, выход). Источник — страница цен platform.claude.com, замер 2026-12-29. Новая модель в MODEL_DEFAULTS без строки здесь — красный tests/unit/test_model_pricing.py. long — тариф запроса длиннее above_input_tokens.",
+ "measured": "2026-12-29",
+ "models": {
+  "claude-opus-5-6": {
+   "input": 4,
+   "output": 20
+  },
+  "claude-opus-5-5": {
+   "input": 4,
+   "output": 20
+  },
+  "claude-opus-5": {
+   "input": 5,
+   "output": 25
+  },
+  "claude-opus-4-8": {
+   "input": 5,
+   "output": 25
+  },
+  "claude-opus-4-7": {
+   "input": 5,
+   "output": 25
+  },
+  "claude-opus-4-6": {
+   "input": 5,
+   "output": 25
+  },
+  "claude-opus-4-5": {
+   "input": 5,
+   "output": 25
+  },
+  "claude-sonnet-5-6": {
+   "input": 2,
+   "output": 10
+  },
+  "claude-sonnet-5-5": {
+   "input": 2,
+   "output": 10
+  },
+  "claude-sonnet-5": {
+   "input": 2,
+   "output": 10
+  },
+  "claude-sonnet-4-6": {
+   "input": 3,
+   "output": 15
+  },
+  "claude-sonnet-4-5": {
+   "input": 3,
+   "output": 15
+  },
+  "claude-haiku-5-5": {
+   "input": 0.1,
+   "output": 0.5,
+   "long": {
+    "above_input_tokens": 100000,
+    "input": 0.5,
+    "output": 2.5
+   }
+  },
+  "claude-haiku-4-5": {
+   "input": 1,
+   "output": 5
+  },
+  "claude-haiku-4-5-20251001": {
+   "input": 1,
+   "output": 5
+  }
+ }
+}

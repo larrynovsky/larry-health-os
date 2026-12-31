@@ -188,13 +188,28 @@ def tracked(*globs: str) -> list[str]:
     return list(dict.fromkeys(keep))
 
 
-def write_manifest(dest: Path | None = None) -> dict:
+def manifest_thread_dates() -> dict[str, str] | None:
+    """{нить: дата последнего коммита ISO} из манифеста; None — дат в нём нет.
+
+    Только манифест: живой git спрашивает weekly_digest.thread_last_activity, у него и разбор
+    «коммит → нить». None и {} не сливаются: «источника нет» обязан стать отказом читателя."""
+    dates = _manifest().get("thread_dates")
+    return dates if isinstance(dates, dict) and dates else None
+
+
+def write_manifest(dest: Path | None = None, thread_dates: dict | None = None) -> dict:
     """Снять факты в НАСТОЯЩЕМ репозитории и записать рядом с деревом.
 
     Зовётся синхронизацией песочницы. Отказывается писать пустой манифест:
     пустой список отслеживаемых файлов неотличим от «git не ответил», и сторож,
     прочитавший такой манифест, доложил бы «нарушений нет» на пустом периметре.
+
+    thread_dates (30.12) — готовые даты нитей: истории в образе и песочнице нет, а сторож
+    застрявших нитей судит по ней. Считает их зовущий (weekly_digest), модуль только везёт.
+    Переданные пустыми — тот же отказ и по той же причине.
     """
+    if thread_dates is not None and not thread_dates:
+        raise RuntimeError("манифест не снят: даты нитей пусты — сторож застрявших нитей ослеп бы молча")
     files = tracked()
     sha = head_sha()
     if not files or sha == "unknown":
@@ -202,6 +217,8 @@ def write_manifest(dest: Path | None = None) -> dict:
             f"манифест не снят: files={len(files)}, sha={sha!r}. Пустой манифест "
             f"опаснее его отсутствия — сторожа стали бы зелёными от пустоты")
     data = {"head_sha": sha, "files": files}
+    if thread_dates is not None:
+        data["thread_dates"] = {slug: str(day) for slug, day in thread_dates.items()}
     (dest or MANIFEST).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return {"files": len(files), "head_sha": sha}
 

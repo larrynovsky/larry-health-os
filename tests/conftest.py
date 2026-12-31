@@ -351,6 +351,20 @@ def _no_real_bug_receiver(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_spend_log(tmp_path, monkeypatch):
+    """Вызовы подменённых моделей не попадают в рабочий журнал расходов: ночной прогон в
+    контейнере дописывал туда тысячи строк моделей «m» и «test-model» (замер 29.12.2026)."""
+    import api_spend_log
+    monkeypatch.setattr(api_spend_log, "LOG_PATH", tmp_path / "agent_api_spend.log")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_night_answers(tmp_path, monkeypatch):
+    """Память ночного разбора у каждого теста своя: иначе вердикт приходил бы из logs/, а не из теста."""
+    monkeypatch.setenv("HEALTH_NIGHT_ANSWERS", str(tmp_path / "night_answers.json"))
+
+
+@pytest.fixture(autouse=True)
 def owner_weekly_journal(tmp_path, monkeypatch):
     """Понедельничный журнал и квитанция теста никогда не попадают в рабочие logs/."""
     path = tmp_path / "owner_weekly.jsonl"

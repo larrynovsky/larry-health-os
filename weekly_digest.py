@@ -143,8 +143,24 @@ def thread_last_activity(as_of: date, lookback_days: int = 120) -> dict[str, dat
     коммитя; поэтому находка кладётся владельцу как ВОПРОС («добить или закрыть»), а не
     как вердикт. Нить, не появившаяся ни в одном коммите за окно, в ответе отсутствует —
     отличить «давно не трогали» от «никогда не существовала» по одному git нельзя, и
-    подставлять сюда дату из другого источника значило бы смешать два предмета."""
-    commits = _collect(as_of - timedelta(days=lookback_days), as_of)
+    подставлять сюда дату из другого источника значило бы смешать два предмета.
+
+    БЕЗ GIT (контейнер, песочница) даты берутся из манифеста `git_facts`: их снимает этой же
+    функцией выкатка, в настоящем репозитории. Снимок не отстаёт от main, пока выкатка
+    проходит: каждый коммит в main её запускает, а её отказ — тревога. Нет ни git, ни дат —
+    отказ, а не пустой словарь: он читался бы как «никто не застрял» (30.09–30.12 так и было)."""
+    since = as_of - timedelta(days=lookback_days)
+    try:
+        commits = _collect(since, as_of)
+    except (OSError, subprocess.CalledProcessError) as e:
+        import git_facts
+        dates = git_facts.manifest_thread_dates()
+        if dates is None:
+            raise RuntimeError("даты нитей взять неоткуда: git не ответил "
+                               f"({type(e).__name__}), в манифесте git_facts их нет") from e
+        log.info("thread_last_activity: git нет, даты из манифеста %s", git_facts.head_sha())
+        days = {slug: date.fromisoformat(d) for slug, d in dates.items()}
+        return {slug: d for slug, d in days.items() if since <= d <= as_of}
     last: dict[str, date] = {}
     for c in commits:
         try:

@@ -61,7 +61,9 @@ def _load_config() -> dict:
 def _collect_candidates(window_days: int, check_rejected: bool) -> list[dict]:
     """Собирает гипотезы для сравнения: открытые + опционально rejected за окно."""
     cutoff = (get_today() - timedelta(days=window_days)).isoformat()
-    rows = db.get_memory(category="hypothesis", n=200, active_only=False)
+    import hypothesis_factors   # черновик, ждущий ответа, — тоже гипотеза: второй такой не заводим
+    rows = [r for c in ("hypothesis", hypothesis_factors.DRAFT)
+            for r in db.get_memory(category=c, n=200, active_only=False)]
     candidates = []
     for row in rows:
         try:

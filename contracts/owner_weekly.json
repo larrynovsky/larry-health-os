@@ -7,6 +7,13 @@
   ],
   "depends_on": [
     {
+      "module": "api_waste",
+      "uses": [
+        "weekly_line"
+      ],
+      "why": "строка о потерях на моделях за неделю"
+    },
+    {
       "module": "notify",
       "uses": [
         "weekly_path",

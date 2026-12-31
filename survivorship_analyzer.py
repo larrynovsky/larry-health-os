@@ -42,7 +42,7 @@ def _latest_pro_per_subscale(instrument_id, window_days=180):
         with db.get_conn() as conn:
             rows = conn.execute(
                 "SELECT test_name, value, date FROM lab_results "
-                "WHERE source = ? AND date >= ? "
+                "WHERE source = ? AND date >= ? AND unit = 'score_0_100' "   # иная шкала несравнима
                 "ORDER BY date DESC",
                 (f"instrument:{instrument_id}", cutoff),
             ).fetchall()
@@ -109,11 +109,15 @@ def _compute_shadow_finding(instrument, subscale_id, pro_value, pro_date, rule, 
     if not proxy_values:
         return None  # shadow blind — нет данных по проксям
 
+    sub = next((s for s in instrument.get("subscales") or [] if s.get("id") == subscale_id), {})
+    better = sub.get("direction", "symptom_higher_worse") != "symptom_higher_worse"
     return {
         "type": "shadow_check",
         "instrument": instrument["id"],
         "subscale": subscale_id,
         "pro_value": pro_value,
+        # Находку читает модель куратора: без предела и направления высокая бодрость стала «дефицитом».
+        "pro_scale": f"0–100, больше — {'лучше' if better else 'хуже'}",
         "pro_date": pro_date,
         "proxy_window_days": min_window,
         "proxy_window_end": anchor.isoformat(),

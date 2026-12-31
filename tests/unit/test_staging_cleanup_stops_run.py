@@ -60,12 +60,10 @@ def test_уборка_гасит_прогон_до_удаления_катало
             run.send_signal(signal.SIGKILL)
 
 
-def test_удалённые_команды_оставляют_свой_pid():
-    """Без pid в .run.pid уборке нечего гасить: обе долгие удалённые команды обязаны его писать
-    и стартовать через exec (pid оболочки = pid команды)."""
+def test_запуск_прогона_оставляет_номер_своей_группы():
+    """Без номера в .run.pid уборке нечего гасить; без setsid группа — чужая, и pytest пережил бы уборку.
+    Поведение целиком судит test_stand_detached_run.py; здесь — что запуск ровно один и такой."""
     text = SCRIPT.read_text(encoding="utf-8")
-    remote = [l for l in text.splitlines()
-              if l.startswith('ssh "$STUDIO" "cd \'$STAGING\'') and ("pytest" in l or "integrity_code_guard" in l)]
-    assert len(remote) == 2, remote
-    for line in remote:
-        assert r"echo \$\$ > .run.pid" in line and " exec $PY " in line, line
+    remote = [l for l in text.splitlines() if "stand_run.sh" in l and l.startswith('link_retry ssh "$STUDIO"')]
+    assert len(remote) == 1, remote
+    assert "os.setsid()" in remote[0] and r"echo \$! > .run.pid" in remote[0], remote[0]

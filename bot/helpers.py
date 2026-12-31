@@ -94,7 +94,10 @@ async def _send_tasks_from_report(bot, chat_id: int, report: str,
             # Помечаем как отправленные
             sent_count = 0
             for t in tasks:
-                if t.get("id"):
+                # Опросник доставляет outbox опросов с клавиатурой «Заполнить / +3д / +7д / Пропустить»
+                # (deliver_unsent_assessment_tasks); пометка здесь отменяла ту доставку — 27.12 опросник ушёл
+                # строкой сводки без кнопок, начать опрос было нельзя (Марвин 29.12, BERR-261229-1).
+                if t.get("id") and t.get("type") != "assessment":
                     await asyncio.to_thread(db.mark_task_sent, t["id"])
                     sent_count += 1
             log.info(f"_send_tasks_from_report: помечено sent={sent_count}/{len(tasks)}")

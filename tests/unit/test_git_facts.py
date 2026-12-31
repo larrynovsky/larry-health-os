@@ -99,3 +99,23 @@ def test_sync_script_ships_the_manifest():
     src = (ROOT / "scripts" / "test_on_studio.sh").read_text(encoding="utf-8")
     assert "write_manifest" in src, "синхронизация не снимает манифест"
     assert ".git_facts.json" in src and "scp" in src, "манифест не доставляется в staging"
+
+
+def test_thread_dates_travel_in_the_manifest(tmp_path, monkeypatch):
+    """Даты нитей (C-229): записаны — читаются; пустые — отказ при записи, не молчание."""
+    from datetime import date
+    import git_facts as gf
+    monkeypatch.setattr(gf, "_git", lambda args: "a.py\n" if args[0] == "ls-files" else "abc1234\n")
+    monkeypatch.setattr(gf, "MANIFEST", tmp_path / ".git_facts.json")
+    gf.write_manifest()
+    assert gf.manifest_thread_dates() is None
+    gf.write_manifest(thread_dates={"нить": date(2026, 12, 1)})
+    assert gf.manifest_thread_dates() == {"нить": "2026-12-01"}
+    with pytest.raises(RuntimeError, match="даты нитей пусты"):
+        gf.write_manifest(thread_dates={})
+
+
+@pytest.mark.parametrize("script", ["deploy_container.sh", "test_on_studio.sh"])
+def test_both_manifests_carry_thread_dates(script):
+    src = (ROOT / "scripts" / script).read_text(encoding="utf-8")
+    assert "thread_dates=weekly_digest.thread_last_activity(" in src

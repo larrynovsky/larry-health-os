@@ -21,9 +21,11 @@ WellAlly MDT консультация — Deliberative Council (v2).
   - neurology    — CIPN периферическая нейропатия
 """
 
+import api_spend_log
 import asyncio
 import consilium_roster
 import hai_core
+import hypothesis_factors
 import json
 import logging
 from dataclasses import dataclass, field
@@ -115,6 +117,7 @@ class ConsultationSession:
     rounds: list = field(default_factory=list)          # [ConsultationRound, ...]
     sleep_date: Optional[date] = None
     activity_date: Optional[date] = None
+    said: list = field(default_factory=list)            # слова человека в этом разговоре: улики для сверки
 
     def to_dict(self) -> dict:
         return {
@@ -123,6 +126,7 @@ class ConsultationSession:
             "rounds": [r.to_dict() for r in self.rounds],
             "sleep_date": self.sleep_date.isoformat() if self.sleep_date else None,
             "activity_date": self.activity_date.isoformat() if self.activity_date else None,
+            "said": list(self.said),
         }
 
     @classmethod
@@ -135,6 +139,7 @@ class ConsultationSession:
         obj.sleep_date = date.fromisoformat(sd) if sd else None
         ad = d.get("activity_date")
         obj.activity_date = date.fromisoformat(ad) if ad else None
+        obj.said = list(d.get("said", []))
         return obj
 
 
@@ -203,6 +208,19 @@ def _profile_lens_lines(med: dict, treatment: str, sources: list[str]) -> list[s
     if not unset(dev):
         out.append(f"  Устройства (со слов, профиль): {dev}")
     return out
+
+
+OWN_WORDS_HEAD = ("ЧТО ЧЕЛОВЕК СКАЗАЛ САМ (с датой ответа; сказанное об одной дате или событии не относится к другим):")
+
+
+def _own_words(session: ConsultationSession | None) -> list[str]:
+    """Слова человека: из базы и из этого разговора. Сбой сборки назван в тексте, а не проглочен."""
+    try:
+        known = hypothesis_factors.own_words()
+    except hypothesis_factors.JudgeError as e:
+        log.warning("слова человека не собраны: %s", e)
+        known = ["список не собрался: считай, что о привычках и ощущениях ничего не известно"]
+    return [f"  - {line}" for line in [*known, *(f"в этом разговоре: {s}" for s in (session.said if session else []))]]
 
 
 def _build_data_package(
@@ -333,14 +351,15 @@ def _build_data_package(
         flag = ""
         if v is not None and ref and ((ref[0] is not None and v < ref[0]) or (ref[1] is not None and v > ref[1])):
             flag = " ⚠ ВНЕ НОРМЫ"
-        unit = (ref[2] if ref else None) or lab.get("unit") or ""
-        norm = f"(референс {ref[0]}–{ref[1]})" if ref else "(референс не установлен)"
-        # result_text, а не value: со снятым allowlist сюда доезжают качественные строки
+        # result_parts, а не value: со снятым allowlist сюда доезжают качественные строки
         # (value=None), и f"{None:>8}" уронил бы сборку контекста всего консилиума.
         # Плюс это единственная граница §19 — сырое написание с бланка не едет в промпт.
-        shown = _ldb.result_text(lab)
+        row = {**lab, "ref_low": ref[0], "ref_high": ref[1], "unit": lab.get("unit") or ref[2]} if ref else lab
+        shown, unit, norm = _ldb.result_parts(row)
         unit = "" if v is None else unit
-        lines.append(f"  {lab['test_name']:18} {shown:>8} {unit:12} {norm}{flag}")
+        # Дата у каждой строки: окно два года, а в заголовке — дата только самого свежего забора.
+        lines.append(f"  {lab['date']} {lab['test_name']:18} {shown:>8} {unit:12} "
+                     f"({norm or 'референс не установлен'}){flag}")
     _win_note = _ldb.declared_boundary(LAB_WINDOW_DAYS, unjudged=True)   # отказ сборки — сказан в тексте
     if _win_note:
         lines.append("  " + _win_note)
@@ -352,6 +371,9 @@ def _build_data_package(
         "",
         "ПРОФИЛЬ ПАЦИЕНТА (из БД):",
         _pc.build_patient_brief(),
+        "",
+        OWN_WORDS_HEAD,
+        *_own_words(session),
     ]
     # доп. нарративный контекст из med, только если задан в БД (без литералов)
     if med.get("hrv_context"):
@@ -395,6 +417,7 @@ async def _call_medical_specialist_async(
             "Клинический статус пациента — в блоке профиля выше; опирайся на него, не додумывай. "
             "Будь конкретен: что нормально, что вызывает вопросы. "
             "4–8 предложений."
+            + hypothesis_factors.RULE
         )
 
         content = data_package
@@ -427,7 +450,7 @@ async def _call_medical_specialist_async(
         try:
             response = await client.messages.create(task="wellally_consult._call_medical_specialist_async",
                     model=hai_core.model_for("consult_specialist"),
-                    max_tokens=400,
+                    max_tokens=1200,
                     system=system,
                     messages=[{"role": "user", "content": content}],
                     deadline="measured",   # срок — из замера модели (llm_client.call_timeout)
@@ -522,6 +545,7 @@ async def _call_coordinator_async(
     opinions_b: dict,
     data_package: str,
     session: ConsultationSession,
+    unproven: str = "",
 ) -> str:
     """Координатор синтезирует Раунд B и ведёт диалог."""
     coord_prompt = _read_specialist_prompt("consultation-coordinator")
@@ -530,7 +554,7 @@ async def _call_coordinator_async(
         f"{COORDINATOR_DIALOGUE_PROMPT}\n\n"
         f"{_load_epistemic_coord()}"
         "Отвечай ТОЛЬКО на русском языке."
-    ) + hai_core.answer_language()
+    ) + hypothesis_factors.RULE + hai_core.answer_language()
 
     opinions_text = "\n\n".join(
         f"=== {name.upper()} ===\n{opinion}"
@@ -563,7 +587,9 @@ async def _call_coordinator_async(
     user_content = (
         _q_header
         + f"ДАННЫЕ (краткое):\n{data_summary}\n\n"
+        + OWN_WORDS_HEAD + "\n" + "\n".join(_own_words(session)) + "\n\n"
         + f"МНЕНИЯ УЧАСТНИКОВ КОНСИЛИУМА (Раунд B):\n{opinions_text}"
+        + unproven
     )
 
     ok_count = sum(1 for v in opinions_b.values() if v and "Ошибка" not in v and "Таймаут" not in v)
@@ -572,7 +598,7 @@ async def _call_coordinator_async(
     try:
         response = await client.messages.create(task="wellally_consult._call_coordinator_async",
                 model=hai_core.model_for("consult_coordinator"),
-                max_tokens=2048,
+                max_tokens=4000,
                 system=system,
                 messages=[{"role": "user", "content": user_content}],
                 deadline="measured",   # срок — из замера модели (llm_client.call_timeout)
@@ -583,8 +609,33 @@ async def _call_coordinator_async(
         raise RuntimeError("Координатор не ответил в срок, рассчитанный по замеру модели")
 
 
+async def _grounded(client, response: str, opinions_b: dict, data_package: str, session: ConsultationSession) -> str:
+    """Ответ без додуманных фактов о человеке: неподтверждённое координатор переписывает один раз.
+
+    Что осталось или убрано как неизвестное, названо под ответом, и об этом задан вопрос."""
+    asked: list[dict] = []
+    try:
+        bad = [f for f in await asyncio.to_thread(hypothesis_factors.judge_factors, {"report": response}, session.said)
+               if f["status"] != "known"]
+        if bad:
+            asked = [f for f in bad if f["status"] == "unknown"]
+            await asyncio.to_thread(hypothesis_factors.ask_about, asked)
+            listing = "\n".join(f"- {f['factor']} («{f['quote']}»): " + (f"человек сказал другое: {f['proof']}" if f["proof"]
+                                else "неизвестно, вопрос человеку уже отправлен отдельно") for f in bad)
+            response = await _call_coordinator_async(
+                client, opinions_b, data_package, session,
+                f"\n\nТВОЙ ПРЕЖНИЙ ОТВЕТ:\n{response}\n\nПРОВЕРКА ФАКТОВ не подтвердила в нём:\n{listing}\n\n"
+                "Напиши ответ заново целиком. Опровергнутое исправь по словам человека. Неизвестное не называй "
+                "причиной и не советуй менять. Остальное сохрани, предостережения и обследования не убирай. "
+                "О проверке и о прежнем ответе не упоминай.")
+    except (hypothesis_factors.JudgeError, RuntimeError) as e:   # ниже ground_report проверит то, что есть
+        log.warning("консультация: ответ не переписан по проверке фактов: %s", e)
+    return await asyncio.to_thread(hypothesis_factors.ground_report, response, session.said, asked)
+
+
 # ── Main Entry Point ──────────────────────────────────────────────────────────
 
+@api_spend_log.run("consultation")
 async def run_consultation_cycle_async(
     user_message: str,
     session: ConsultationSession,
@@ -611,6 +662,8 @@ async def run_consultation_cycle_async(
     session.activity_date = end_date
 
     log.info(f"=== Цикл консультации: '{user_message[:60]}...' ===")
+
+    session.said.append(f"{session.rounds[-1].coordinator_question} → {user_message}" if session.rounds else user_message)
 
     # 1. Собираем данные (refresh происходит снаружи через asyncio.to_thread)
     data_package = _build_data_package(
@@ -641,7 +694,8 @@ async def run_consultation_cycle_async(
     opinions_b = await _run_deliberation_round(client, data_package, session, round_a_opinions=opinions_a)
 
     # 5. Координатор синтезирует
-    coordinator_response = await _call_coordinator_async(client, opinions_b, data_package, session)
+    answer = await _call_coordinator_async(client, opinions_b, data_package, session)
+    coordinator_response = await _grounded(client, answer, opinions_b, data_package, session)
 
     new_round = ConsultationRound(
         opinions_a=opinions_a,

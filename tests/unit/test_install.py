@@ -151,7 +151,8 @@ def test_человек_получает_свои_метки_данные_сек
         assert "/Users/zz/health'" not in text and ".health_secrets'" not in text, name
         logs += [v for k, v in p.items() if k.startswith("Standard")]
     assert all(v.endswith("_t2.log") for v in logs) and logs
-    assert pl["com.larry.health.dashboard.t2.plist"]["EnvironmentVariables"]["DASHBOARD_PORT"] == "8002"
+    for svc in ("dashboard", "lab-intake"):   # ссылка на сверку ведёт на панель этого же человека
+        assert pl[f"com.larry.health.{svc}.t2.plist"]["EnvironmentVariables"]["DASHBOARD_PORT"] == "8002"
 
 
 def test_логи_в_командной_строке_тоже_свои():

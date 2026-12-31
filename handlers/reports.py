@@ -124,6 +124,7 @@ async def cmd_labs(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except ValueError:
         days_since = "?"
 
+    import labs_db as _ldb
     _lab_refs = db.get_lab_refs()
 
     def _ref(lab):
@@ -146,7 +147,7 @@ async def cmd_labs(update: Update, context: ContextTypes.DEFAULT_TYPE):
         flag = " ⚠" if (v is not None and ref and (v < ref[0] or v > ref[1])) else ""
         d = lab['date']
         age = i18n.t("labs.reply.result_date", d=d) if d != last_date else ""
-        v = f"{v} {lab['unit']}" if v is not None and lab.get('unit') else v
+        v = f"{v} {lab['unit']}" if v is not None and lab.get('unit') else _ldb.result_text(lab)
         lines.append(i18n.t("labs.reply.key_result", name=name, v=v, flag=flag, age=age))
         key_shown.append(name)
 
@@ -159,7 +160,7 @@ async def cmd_labs(update: Update, context: ContextTypes.DEFAULT_TYPE):
             v = lab.get('value')
             ref = _ref(lab)
             flag = " ⚠" if (v is not None and ref and (v < ref[0] or v > ref[1])) else ""
-            v = f"{v} {lab['unit']}" if v is not None and lab.get('unit') else v
+            v = f"{v} {lab['unit']}" if v is not None and lab.get('unit') else _ldb.result_text(lab)
             lines.append(i18n.t("labs.reply.other_result", test_name=lab['test_name'], v=v, flag=flag))
 
     await send_md(update.message.reply_text, text="\n".join(lines))

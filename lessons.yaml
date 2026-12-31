@@ -4560,3 +4560,274 @@ lessons:
   evidence:
   - git:cdc221f
   owner: владелец
+- id: C-220
+  date: '2026-12-26'
+  thread: release-v029
+  modules:
+  - scripts/public_mirror.py
+  event: 'Выпуск v0.2.9 шёл по docs/how-to/release.md. Контрольный поиск по словам истории болезни перед --push сделан только после выгрузки, а внешний PR #7 по плану собирались «слить на GitHub». Оба шага описаны только в docs/how-to/publish_mirror.md, а release.md на него не ссылается'
+  cost: 'выгрузка 134 файлов на GitHub ушла без контрольного поиска (сделан после, совпадений нет); PR чуть не слили в зеркало, что рассинхронизировало бы клон зеркала с GitHub и отбило бы --release'
+  cause: 'знание о выпуске живёт в двух инструкциях: release.md ведёт шаги, а запреты и проверки перед выгрузкой лежат в publish_mirror.md без ссылки из первой'
+  address:
+    kind: methodology_page
+    ref: docs/how-to/release.md
+  subject:
+  - pii
+  - existing_home
+  outcome:
+    kind: rule
+    text: 'release.md, шаг 1: перед --push выполнить проверки из publish_mirror.md (контрольный git grep по словам истории болезни; внешний PR не сливать, а закрыть со ссылкой на «Export of»)'
+  status: observation
+  evidence:
+  - git:9daa7e8
+  owner: исполнитель
+- id: C-221
+  date: '2026-12-26'
+  thread: autosleep-rem-ru
+  modules:
+  - gen_schedule.py
+  event: 'С 22.12 сторож GEN-ссылок (test_arch_generated_refs) краснел у всех нитей: колиму перенесли, живой com.larry.health.colima стал звать ~/Projects/infra/vmdisks/colima_start_wait.sh, а карта написала голое имя, будто это файл репо'
+  cost: '3,5 суток незакрываемых нитей; 25.12 держал слияние PR #7 до починки'
+  cause: 'gen_schedule._module_short брал basename любого пути: генератор предполагал, что скрипты launchd лежат в репозитории'
+  address:
+    kind: runtime
+    ref: gen_schedule.py
+  subject:
+  - sensor_perimeter
+  - contract_change
+  outcome:
+    kind: check
+    text: 'скрипт вне репо пишется путём от дома; tests/unit/test_gen_schedule_external_script.py'
+  status: adopted
+  adopted_on: '2026-12-25'
+  change: git:b75ce62
+  evidence:
+  - git:b75ce62
+  - git:a58b976
+  owner: исполнитель
+- id: C-222
+  date: '2026-12-26'
+  thread: llm-temp-default
+  modules:
+  - scripts/deploy_container.sh
+  - run_checks.sh
+  event: 'Ежедневный run_checks 26.12 (старт 07:50, pytest ~45 мин) не дошёл до пинга dead-man: параллельно шли два полных прогона thread_finish на Studio, а деплой ~10:00 пересоздал контейнеры и оборвал его. В 09:38 healthchecks прислал владельцу DOWN «daily heartbeat», хотя система была жива'
+  cost: 'ложный DOWN владельцу; dead-man красный до следующего прогона 27.12 ~08:40'
+  cause: 'деплой контейнера (и закрытие нити, которое его зовёт) не знают о суточном окне run_checks (07:50 + время полного pytest) — пересоздание cron-контейнера убивает идущий прогон молча; это hidden_coupling двух расписаний на одной машине'
+  address:
+    kind: runtime
+    ref: scripts/deploy_container.sh
+  subject:
+  - concurrency
+  - hidden_coupling
+  - planned_downtime
+  outcome:
+    kind: rule
+    text: 'деплой контейнера не пересоздаёт cron, пока идёт run_checks (или thread_finish ждёт его конца); до построения — не закрывать нити на Studio в 07:50–08:50'
+  status: observation
+  evidence:
+  - git:5a917c83
+  owner: исполнитель
+- id: C-223
+  date: '2026-12-27'
+  thread: hypo-eval
+  modules:
+  - hypothesis_consilium_eval
+  - consult_prep
+  - labs_db
+  - lab_canon
+  event: 'Пакет пересмотра гипотез печатал значение анализа в пересчитанных единицах, а норму — в единицах бланка: нормальный результат читался как завышенный почти вчетверо. Нормы вида «до N» не печатались вовсе — ни там, ни в запросе врачу по гипотезе'
+  cost: 'девять гипотез несут ложное «повышено» и пересматриваются заново; за два года 83 строки с односторонней нормой ушли консилиуму без нормы'
+  cause: 'Общей функции печати «значение, единица, норма» не было, каждый читатель собирал строку сам. 30.07 тот же класс чинили на записи в канон, а остальных вызывающих перевода сочли безопасными, потому что они «только читают»; датчик расхождения шкал смотрит в базу, а портился текст для модели'
+  address:
+    kind: runtime
+    ref: labs_db.py
+  subject:
+  - writers_readers
+  - sensor_perimeter
+  outcome:
+    kind: check
+    text: 'результат с нормой печатает labs_db.result_parts; новое место перевода единиц краснит test_only_known_places_convert_units. Найдя ошибку у писателя, проверять и читателей, которые делают то же преобразование'
+  status: adopted
+  adopted_on: '2026-12-27'
+  change: tests/unit/test_hypothesis_eval_repair.py
+  evidence:
+  - tests/unit/test_hypothesis_eval_repair.py
+  owner: исполнитель
+- id: C-224
+  date: '2026-12-27'
+  thread: hypo-eval
+  modules:
+  - llm_client
+  - llm_admission
+  - hypothesis_consilium_eval
+  - integrity_tests
+  event: 'Запас под думание claude-haiku-5-5 (708) сняли 15.10 с восьми коротких синтетических задач; на мнениях консилиума модель думает до 8400, и 34 вызова из 35 упёрлись в лимит'
+  cost: 'обычный пересмотр гипотез не проходил; протоколы по гипотезам обрезались (7 вызовов из 11)'
+  cause: 'Коммит 15.10 сам назвал границу «короткие задачи занижают запас» и отсылал к журналу расходов, но читателя у журнала не было: датчик судил, что запас замерен, а не что его хватает'
+  address:
+    kind: runtime
+    ref: integrity_tests.py
+  subject:
+  - llm_output
+  - timeouts
+  outcome:
+    kind: check
+    text: 'check_answers_cut_by_limit еженощно называет задачи, чьи ответы за неделю дважды упёрлись в лимит; запас меряется по рабочим вызовам (llm_admission --record-thinking принимает строки журнала)'
+  status: adopted
+  adopted_on: '2026-12-27'
+  change: tests/unit/test_answers_cut_sensor.py
+  evidence:
+  - tests/unit/test_answers_cut_sensor.py
+  owner: исполнитель
+- id: C-225
+  date: '2026-12-27'
+  thread: modem-close
+  modules:
+  - scripts/stand_run.sh
+  - scripts/test_on_studio.sh
+  - scripts/thread_finish.sh
+  event: 'MacBook вышел в сеть через телефон: копирование дерева на Studio оборвалось трижды, а закрытие нити phq-gad погибло посреди прогона без следа'
+  cost: 'потерянный прогон (~20 минут) и ручной разбор очереди закрытий; работа с телефонной раздачи была ненадёжной'
+  cause: 'Прогон на Studio жил внутри ssh-канала с MacBook, а дерево везлось целиком (17.8 МБ) при каждом запуске: двадцать минут работы зависели от непрерывности самого слабого звена'
+  address:
+    kind: runtime
+    ref: scripts/stand_run.sh
+  subject:
+  - test_stand
+  - integration_points
+  outcome:
+    kind: check
+    text: 'Прогон идёт на Studio своей сессией, MacBook только забирает итог; повтор закрытия находит свой прогон по хешу дерева. Проверено на настоящей Studio: обрыв канала и kill -9 команды прогон не остановили, повтор забрал итог'
+  status: adopted
+  adopted_on: '2026-12-27'
+  change: scripts/stand_run.sh
+  evidence:
+  - tests/unit/test_stand_detached_run.py
+  - docs/handoff/modem-close/LATEST.md
+  owner: исполнитель
+- id: C-226
+  date: '2026-12-27'
+  thread: hypo-factors
+  modules:
+  - hypothesis_factors
+  - hai_hypotheses
+  - hypothesis_consilium_eval
+  event: 'Гипотеза назвала причиной обстановку в доме человека, заключения советовали её менять; в данных о ней не было ничего, человека не спрашивали'
+  cost: 'владелец сам заметил домысел в сообщениях; на замере больше половины открытых гипотез опирались хотя бы на один фактор, о котором никто ничего не знал'
+  cause: 'Промпт просил механизм, а запрета достраивать привычки не было, и проверять было нечем: «возможно, из-за шума ночью» (пример выдуман) выглядит как рассуждение, а не как утверждение о человеке'
+  address:
+    kind: runtime
+    ref: hypothesis_factors.py
+  subject:
+  - llm_output
+  outcome:
+    kind: check
+    text: 'Модель называет факторы и улику дословно, код сверяет цитату со строкой данных; нет улики — вопрос человеку до начала гипотезы. Выводы моделей в улики не входят'
+  status: adopted
+  adopted_on: '2026-12-27'
+  change: hypothesis_factors.py
+  evidence:
+  - tests/unit/test_hypothesis_factors.py
+  owner: исполнитель
+- id: C-227
+  date: '2026-12-27'
+  thread: factor-body-signs
+  modules:
+  - hypothesis_factors
+  - llm_client
+  event: 'Проба на живых данных спрашивала о проявлениях тела почти в каждой гипотезе, а выкаченная версия перестала: три гипотезы начались без единого вопроса'
+  cost: 'повторная выкладка и второй круг вопросов владельцу; список, который он видел до выкладки, разошёлся с тем, что пришло'
+  cause: 'Проба загружала новый модуль в старый контейнер. Там не было записи о режиме этой задачи, а незнакомая задача молча идёт без обдумывания; после выкладки модель стала думать и буквально применила исключение «текст сам говорит, что не проверено»'
+  address:
+    kind: runtime
+    ref: hypothesis_factors.py
+  subject:
+  - llm_output
+  outcome:
+    kind: check
+    text: 'Пробу новой задачи модели гнать с тем же режимом, что в methodology/llm_task_modes.json, и сверять первые живые ответы с пробой'
+  status: adopted
+  adopted_on: '2026-12-27'
+  change: hypothesis_factors.py
+  evidence:
+  - docs/handoff/hypo-factors/LATEST.md
+  owner: исполнитель
+- id: C-228
+  date: '2026-12-29'
+  thread: token-waste
+  modules:
+  - memory_consolidation
+  - night_investigator
+  - cbcr_hypothesis
+  - api_waste
+  event: 'Две ночные работы каждую ночь спрашивали модель о том же самом, а повтор гипотезы шёл без замечаний критика, ради которых его и запускали'
+  cost: 'с 23.10 по 29.12.2026 около 40 долларов на одинаковые вопросы; заметил владелец по росту счёта, а не система'
+  cause: 'Прогон выглядел исправным: ответ приходил, строка в журнале была. Повтор того же вопроса в журнале ничем не отличался от нового, а поле с замечаниями клали во вход, но в текст запроса не печатали'
+  address:
+    kind: runtime
+    ref: api_waste.py
+  subject:
+  - llm_output
+  outcome:
+    kind: check
+    text: 'У каждого вызова в журнале есть отпечаток запроса; потери за неделю приходят строкой в понедельничной сводке. Тест повтора смотрит на текст второго запроса, а не на то, что повтор был'
+  status: adopted
+  adopted_on: '2026-12-29'
+  change: api_waste.py
+  evidence:
+  - tests/unit/test_api_waste.py
+  - tests/unit/test_cbcr_absence_final.py
+  owner: исполнитель
+- id: C-229
+  date: '2026-12-29'
+  thread: close-all-2912
+  modules:
+  - night_cycle.py
+  - weekly_digest.py
+  - scripts/deploy_container.sh
+  event: 'Сторож застрявших нитей зовёт git log, а в образе контейнера нет ни git, ни истории: с переезда 30.09 он падает каждую ночь'
+  cost: '90 ночей без единого напоминания; найдено при ручной сверке всех нитей, не сигналом'
+  cause: 'Отказ производителя намеренно не роняет цикл и пишется строкой в журнал, но никто не судит, что он ни разу не отработал. При переезде отсутствие git чинили в тестах (C-105, C-106), а не искали всех, кто его зовёт'
+  address:
+    kind: runtime
+    ref: night_cycle.py
+  subject:
+  - sensor_perimeter
+  - test_stand
+  outcome:
+    kind: check
+    text: 'Производитель находок, упавший несколько ночей подряд, сам становится находкой; проверка идёт в образе контейнера, а не на MacBook'
+  status: adopted
+  adopted_on: '2026-12-30'
+  change: night_cycle.py
+  evidence:
+  - docs/handoff/close-all-2912/2026-12-29-676b0db.md
+  - docs/handoff/stalled-dates/LATEST.md
+  owner: владелец
+- id: C-230
+  date: '2026-12-30'
+  thread: hypo-inputs
+  modules:
+  - hypothesis_consilium_eval.py
+  - hypothesis_factors.py
+  - assessment_importer.py
+  - survivorship_analyzer.py
+  event: 'Бодрость прочли дефицитом, заполненные опросники назвали отсутствующими, о дне из базы спросили человека'
+  cost: 'Гипотеза с обратным смыслом, четыре повторные задачи и два лишних вопроса владельцу за один день'
+  cause: 'Модель судила по выжимке и не знала, чего в ней нет: балл шёл без предела и направления, опросники отсекал фильтр лаб-истории, вместо дня были последнее значение и средние'
+  address:
+    kind: runtime
+    ref: hypothesis_consilium_eval.py
+  subject:
+  - writers_readers
+  - llm_output
+  outcome:
+    kind: check
+    text: 'Число уходит модели вместе с пределом и направлением; прежде чем спросить человека о дне, код читает измерения этого дня'
+  status: adopted
+  adopted_on: '2026-12-30'
+  change: hypothesis_consilium_eval.py
+  evidence:
+  - tests/unit/test_hypothesis_inputs.py
+  owner: исполнитель

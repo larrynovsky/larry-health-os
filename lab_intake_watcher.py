@@ -19,6 +19,7 @@ from _time_inject import get_now  # seam
 
 import json
 import logging
+import os
 import socket
 import sqlite3
 import time
@@ -39,7 +40,10 @@ log = logging.getLogger("lab_intake_watcher")
 
 POLL_SEC = 60
 DEBOUNCE_SEC = 30
-DASHBOARD_URL = f"http://{infra_config.STUDIO_HOST}:{infra_config.DASHBOARD_PORT}"  # Tailscale mesh only (НЕ funnel)
+# Порт — тот же env, что у dashboard.py: панель каждого человека видит только его базу (27.12
+# ссылка партнёра вела на панель владельца :8001 и отвечала «база анализов не найдена»).
+DASHBOARD_URL = (f"http://{infra_config.STUDIO_HOST}:"
+                 f"{os.environ.get('DASHBOARD_PORT') or infra_config.DASHBOARD_PORT}")  # Tailscale mesh only (НЕ funnel)
 
 # Папка владельца в iCloud, куда он кладёт документы руками. Инбокс тенанта
 # (`incoming/`) остаётся: туда пишет телеграм-бот (handlers/messages.handle_document).

@@ -25,6 +25,8 @@ COVERED = {
     "memory_consolidation.py", "import_medical_events.py", "food_rule_generator.py",
     "generate_constitutions.py",   # тело конституции; ревью алертов — оператору, по-русски
     "agent_reply.py",   # ответ health ассистенту хозяина (agent-post, 06.11): answer_language в конце system
+    "hypothesis_factors.py",   # вопрос человеку до начала гипотезы (hypo-factors, 27.12)
+    "goal_proposals.py",   # цель и проба: карточку читает человек (sleep-goals, 30.12)
 }
 VIA_SHARED = {"hai_chat.py", "hai_reports.py"}
 NOT_YET: set[str] = set()   # храповик пуст с 28.09; новый генератор без языка — сюда, с причиной
@@ -138,4 +140,3 @@ def test_constitution_structure_is_unchanged_for_russian(monkeypatch):
     monkeypatch.setattr(i18n, "lang_of", lambda profile=None: "ru")
     assert gc._heading("sleep") == "# Конституция: Сон"
     assert gc._changed_head_first("## Что изменилось\n\n- x") == "## Что изменилось\n\n- x"
-    assert set(gc._CHANGED_HEADS) >= {"## Что изменилось", "## What changed"}

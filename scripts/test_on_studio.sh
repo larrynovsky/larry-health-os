@@ -49,14 +49,33 @@ PY="/opt/homebrew/bin/python3.11"
 # ~60 с тишины канала — короче прогона не бывает, длиннее короткого сетевого провала.
 # Одна обёртка на ВСЕ вызовы ssh скрипта (их девять) — мимо неё не проскочит новый вызов;
 # rsync и scp получают те же опции явно.
-SSH_OPTS=(-o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+SSH_OPTS=(-o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
 ssh() { command ssh "${SSH_OPTS[@]}" "$@"; }
-# rc=255 у ssh — обрыв канала, а не красные тесты: назвать вслух, иначе человек пойдёт чинить код.
-say_if_link_lost() {
-  [ "$1" -eq 255 ] || return 0
-  echo "⛔ СВЯЗЬ со Studio потеряна посреди прогона (ssh rc=255: канал молчал ~60 с) — это НЕ красные тесты." >&2
-  echo "   Каталог стенда мог остаться на Studio ($STAGING): уборка ходит туда же по ssh. Повтори, когда связь вернётся." >&2
+# Обрыв — не красные тесты: свой текст и свой код выхода 75, иначе человек пойдёт чинить код,
+# а закрытие нити сочтёт прогон красным.
+say_link_lost() {
+  echo "⛔ СВЯЗЬ со Studio потеряна и не вернулась ($1) — это НЕ красные тесты." >&2
+  if [[ -n "${KEEP_STAND:-}" ]]; then
+    echo "   Прогон на Studio продолжается сам ($STAGING). Повтори ту же команду, когда связь вернётся: она заберёт итог." >&2
+  else
+    echo "   Каталог стенда мог остаться на Studio ($STAGING): уборка ходит туда же по ssh." >&2
+  fi
 }
+# Повтор шага подготовки при плохой связи (27.12, раздача с телефона). ssh повторяем только на 255
+# (обрыв): другой код — ответ самой команды. У rsync и scp обрыв кодом не отличить — на любом отказе.
+# --- link_retry: begin ---
+link_retry() {
+  local n=1 rc
+  while :; do
+    rc=0; "$@" || rc=$?
+    ((rc == 0)) && return 0
+    case "$1" in rsync|scp) ;; *) ((rc == 255)) || return "$rc" ;; esac
+    ((n >= ${STAND_PREP_TRIES:-20})) && return 255
+    echo "  ⏳ связь со Studio: $1 не прошёл (rc=$rc), попытка $n — повторяю" >&2
+    n=$((n + 1)); sleep "${STAND_LINK_PAUSE:-15}"
+  done
+}
+# --- link_retry: end ---
 
 # ── Каталог стенда: свой на КАЖДЫЙ запуск (2026-09-11) ───────────────────────
 # Было: один жёсткий $HOME/health_staging на всех. Два одновременных
@@ -73,22 +92,26 @@ STAGING_SECRETS=""
 # Сначала ОСТАНОВИТЬ свой прогон, потом удалить каталог (нить staging-orphan, 05.10). ssh без tty
 # не шлёт удалённой стороне сигнал, когда умирает местная: 05.10 управляющий процесс на MacBook
 # погиб посреди прогона, ловушка удалила каталог, а pytest на Studio ещё 10 минут гонял тесты в
-# пустоте — 6118 ошибок FileNotFoundError и занятый процессор. Каждая удалённая команда пишет свой
-# pid в $STAGING/.run.pid (exec — pid остаётся pid'ом самой команды); уборка гасит его до rm.
+# пустоте — 6118 ошибок FileNotFoundError и занятый процессор. Прогон идёт своей группой процессов,
+# её номер — в $STAGING/.run.pid; уборка гасит группу (pytest и его потомков) до rm.
 # --- cleanup_staging: begin (тест вырезает функцию по этим меткам) ---
 cleanup_staging() {
+  [ -z "${KEEP_STAND:-}" ] || return 0
   case "$STAGING" in
-    "$STAGING_ROOT"/run.*) ssh "$STUDIO" "p=\$(cat '$STAGING/.run.pid' 2>/dev/null); \
-if [ -n \"\$p\" ] && kill \"\$p\" 2>/dev/null; then for _ in 1 2 3 4 5; do kill -0 \"\$p\" 2>/dev/null || break; sleep 1; done; kill -9 \"\$p\" 2>/dev/null; fi; \
+    "$STAGING_ROOT"/run.*|"$STAGING_ROOT"/close.*) ssh "$STUDIO" "p=\$(cat '$STAGING/.run.pid' 2>/dev/null); \
+if [ -n \"\$p\" ] && { kill -- \"-\$p\" || kill \"\$p\"; } 2>/dev/null; then for _ in 1 2 3 4 5; do kill -0 \"\$p\" 2>/dev/null || break; sleep 1; done; { kill -9 -- \"-\$p\" || kill -9 \"\$p\"; } 2>/dev/null; fi; \
 rm -rf '$STAGING'" >/dev/null 2>&1 || true ;;
   esac
 }
 # --- cleanup_staging: end ---
 trap cleanup_staging EXIT
 # Сигнал — тоже выход: без этого TERM/HUP убивали бы оболочку мимо ловушки EXIT.
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# С ключом (закрытие нити) начатый прогон при этом ОСТАЁТСЯ на Studio: смерть сессии на MacBook не
+# повод терять 20 минут, повтор закрытия подхватит его. Брошенный гасит следующее закрытие (claim).
+on_signal() { [[ -n "${STAND_RUN_KEY:-}" && -n "${RUN_STARTED:-}" ]] && KEEP_STAND=1; exit "$1"; }
+trap 'on_signal 129' HUP
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 
 # Reference (loinc.db, 232 МБ) общий на все запуски: тесты только читают его, а
 # копировать четверть гигабайта в каждый прогон — плата без выгоды. Обновление
@@ -111,9 +134,32 @@ if [[ "$(hostname)" == Studio* ]]; then
 fi
 echo "  repo=$LOCAL_REPO"
 
-STAGING="$(ssh "$STUDIO" "mkdir -p '$STAGING_ROOT' && mktemp -d '$STAGING_ROOT/run.XXXXXXXX'" 2>/dev/null || echo "")"
+# STAND_RUN_KEY — дерево, которое судим (его ставит thread_finish.sh: хеш дерева ветки). С ключом
+# каталог называется по нему, и повтор закрытия того же дерева находит свой прогон: идёт — ждём его,
+# зелёный моложе 6 ч — берём итог. Красный не берём: красное бывает от среды, повтор обязан судить
+# заново. Закрытия идут по одному (очередь), поэтому любой ДРУГОЙ close.* — брошенный: гасим и убираем.
+# --- claim_stand: begin ---
+CLAIM='
+root=$1; key=$2; mkdir -p "$root" || exit 1
+running() { p=$(cat "$1/.run.pid" 2>/dev/null); [ -n "$p" ] && ps -o command= -p "$p" 2>/dev/null | grep -q stand_run.sh; }
+[ -n "$key" ] || { echo "new $(mktemp -d "$root/run.XXXXXXXX")"; exit 0; }
+mine="$root/close.$key"; state=new
+if [ -n "$(find "$mine/.run.rc" -mmin -360 2>/dev/null)" ] && grep -q "^green " "$mine/.run.rc"; then state=attach
+elif [ ! -f "$mine/.run.rc" ] && running "$mine"; then state=attach; fi
+for d in "$root"/close.*; do
+  [ -d "$d" ] || continue
+  [ "$d" = "$mine" ] && [ "$state" = attach ] && continue
+  running "$d" && { kill -- "-$p"; sleep 2; kill -9 -- "-$p"; } 2>/dev/null
+  rm -rf "$d"
+done
+mkdir -p "$mine" && echo "$state $mine"
+'
+claim_stand() { ssh "$STUDIO" "bash -s -- '$STAGING_ROOT' '${STAND_RUN_KEY:-}'" <<<"$CLAIM"; }
+# --- claim_stand: end ---
+CLAIMED="$(STAND_PREP_TRIES=3 link_retry claim_stand || echo "")"
+STAND_STATE="${CLAIMED%% *}"; STAGING="${CLAIMED#* }"
 case "$STAGING" in
-  "$STAGING_ROOT"/run.*) ;;
+  "$STAGING_ROOT"/run.*|"$STAGING_ROOT"/close.*) ;;
   *) echo "ОШИБКА: не удалось создать каталог стенда на Studio (получено: '$STAGING')" >&2
      # Урок C-146 (03.10): пустой ответ чаще всего значит, что Studio недоступна, — так было, когда
      # Tailscale на MacBook разлогинился, и очередь закрытий простояла ~6 часов. Называем причину.
@@ -123,19 +169,28 @@ case "$STAGING" in
      elif ! ssh -o ConnectTimeout=8 "$STUDIO" true 2>/dev/null; then
        echo "  ПРИЧИНА: Studio ($STUDIO) не отвечает по ssh — проверьте, что она включена и в сети." >&2
      fi
-     exit 1 ;;
+     exit 75 ;;
 esac
 STAGING_SECRETS="$STAGING/.secrets_staging"
 echo "  стенд=$STAGING (свой на этот запуск, убирается при выходе)"
 
+if [[ "$STAND_STATE" == attach ]]; then
+  echo "== прогон этого же дерева уже есть на Studio — подключаюсь, заново не копирую и не гоняю =="
+  RUN_STARTED=1
+else
+
 echo "== 2/4 rsync WIP-дерева → Studio:$STAGING (без .git/logs/secrets/*.db; data/ репо едет, data/ тенанта защищён) =="
+# --copy-dest + -c (27.12): каталог стенда новый, и без основы rsync вёз дерево целиком — 17.8 МБ на
+# каждый прогон, на раздаче с телефона копирование рвалось трижды за день. Основа — задеплоенное
+# дерево на той же Studio: едет только отличающееся, 0.28 МБ (замер локально на том же openrsync).
+# -c обязателен: время правки файлов у двух копий разное, без него везётся всё те же 17.8 МБ.
 # СТОЛКНОВЕНИЕ ДВУХ data/ (2026-09-05): на staging корень репо = HEALTH_DATA_DIR, поэтому
 # `data/` — и каталог тенанта (health.db, documents/, reports/), и с 2026-09-02 каталог
 # КОДОВЫХ активов репо (data/norm_docs — снимки норм, data/prompts). Прежний `--exclude 'data/'`
 # защищал первое и молча не довозил второе: safety_net падал на импорте (FileNotFoundError
 # ctcae_lab_v6.0.json) и 4 файла тестов не собирались. Защищаем тенантские имена точечно;
 # исключённое --delete не трогает.
-rsync -az --delete \
+link_retry rsync -azc --delete --copy-dest="$HOME/health_scripts" \
   `# '.git' БЕЗ слэша (2026-09-13). В главной копии .git — КАТАЛОГ, и шаблон со` \
   `# слэшем его ловил. В дереве нити (§21) .git — ФАЙЛ с указателем gitdir на` \
   `# главную копию, и шаблон со слэшем его НЕ ловит: в песочницу уезжал висячий` \
@@ -154,18 +209,19 @@ rsync -az --delete \
   --exclude '.venv/' \
   --filter=':- .gitignore' \
   -e "ssh ${SSH_OPTS[*]}" \
-  "$LOCAL_REPO"/ "$STUDIO:$STAGING/"
+  "$LOCAL_REPO"/ "$STUDIO:$STAGING/" || { say_link_lost "копирование дерева"; exit 75; }
 
 # ФАКТЫ О GIT — БЕЗ САМОГО GIT (2026-08-10). `.git` в песочницу не едет и ехать не
 # должен: репозиторий там означал бы, что оттуда можно коммитить и пушить. Но всё,
 # что спрашивало git, в песочнице врало — пять doc-тестов падали `ls-files` rc=128,
 # а снимок pass-set писал `head_sha: unknown`. Три «разные поломки», один корень.
 # Манифест снимается в НАСТОЯЩЕМ репозитории и кладётся рядом с деревом.
-"$PY" -c "import sys; sys.path.insert(0,'$LOCAL_REPO'); import git_facts; print('  манифест git:', git_facts.write_manifest())"
-scp -q "${SSH_OPTS[@]}" "$LOCAL_REPO/.git_facts.json" "$STUDIO:$STAGING/.git_facts.json"
+"$PY" -c "import sys; sys.path.insert(0,'$LOCAL_REPO'); import datetime, git_facts, weekly_digest; print('  манифест git:', git_facts.write_manifest(thread_dates=weekly_digest.thread_last_activity(datetime.date.today())))"
+link_retry scp -qC "${SSH_OPTS[@]}" "$LOCAL_REPO/.git_facts.json" "$STUDIO:$STAGING/.git_facts.json" || { say_link_lost "манифест git"; exit 75; }
 
 echo "== 3/4 снапшот канона + фиктивные секреты → staging (всё остаётся на Studio) =="
-ssh "$STUDIO" "
+rc=0
+link_retry ssh "$STUDIO" "
   set -e
   mkdir -p '$STAGING/data' '$STAGING_SECRETS'
   # Тенант в контейнере (метка RUNTIME): канон — живая база в томе, нативная — замороженная копия
@@ -222,52 +278,65 @@ ssh "$STUDIO" "
   # нить activity-temp). Заодно миграция проверяется на настоящих данных, а не на пустой базе.
   cd '$STAGING' && HEALTH_DATA_DIR='$STAGING' HEALTH_SECRETS_DIR='$STAGING_SECRETS' $PY -c 'import health_db; health_db.init_db()' >/dev/null
   echo '  миграции ветки применены к снимку'
-"
+" || rc=$?
+((rc == 255)) && { say_link_lost "снимок базы"; exit 75; }
+((rc == 0)) || { echo "❌ подготовка стенда на Studio не прошла (rc=$rc) — тесты не запускались." >&2; exit 1; }
 
-# --- failfast_consistency: begin (C-174) ---
-# Полный прогон идёт ~13 минут, а проверки согласованности (tests/consistency, ~2 минуты)
-# краснеют на закрытии нити чаще прочих: 07.10 нить canon-provenance узнала о красном
-# consistency-тесте только в конце полного прогона и потеряла его целиком. Гоняем их первыми;
-# красные — стоп, полный прогон не запускается. Только в полном режиме: селектор — это уже
-# выбранное подмножество. Код возврата берём у ssh напрямую, без конвейера (C-40).
-if [[ "$PARTIAL" -eq 0 ]]; then
-  echo "== 4a/5 fail-fast: tests/consistency =="
-  set +e
-  ssh "$STUDIO" "cd '$STAGING' && echo \$\$ > .run.pid && HEALTH_DATA_DIR='$STAGING' HEALTH_SECRETS_DIR='$STAGING_SECRETS' HEALTH_REFERENCE_DIR='$STAGING/reference' exec $PY -m pytest tests/consistency -q --tb=short -m 'not slow and not requires_anthropic_key and not owner_env'"
-  RC_FF=$?
-  set -e
-  if [ "$RC_FF" -ne 0 ]; then
-    say_if_link_lost "$RC_FF"
-    echo
-    echo "❌ FAIL fail-fast (tests/consistency rc=$RC_FF) — полный прогон НЕ запускался. Канон не тронут."
-    exit 1
-  fi
+# Прогон идёт на Studio сам: своя сессия ОС, вывод в .run.log, итог в .run.rc (scripts/stand_run.sh).
+# Проверка .run.pid делает запуск безопасным для повтора: ответ мог потеряться уже ПОСЛЕ старта.
+# $TARGET без кавычек намеренно: его разбирает удалённая оболочка (селектор вида «tests/unit -k x»).
+MODE=full; [[ "$PARTIAL" -eq 1 ]] && MODE="partial $TARGET"
+link_retry ssh "$STUDIO" "cd '$STAGING' && { [ -s .run.pid ] || { $PY -c 'import os,sys; os.getpgrp()==os.getpid() or os.setsid(); os.execvp(\"bash\", [\"bash\", \"scripts/stand_run.sh\"]+sys.argv[1:])' $MODE </dev/null >.run.log 2>&1 & echo \$! > .run.pid; }; }" \
+  || { say_link_lost "запуск прогона"; exit 75; }
+RUN_STARTED=1
 fi
-# --- failfast_consistency: end ---
 
-if [[ "$PARTIAL" -eq 1 ]]; then
-  echo "== 4/5 pytest ЧАСТИЧНО: '$TARGET' (НЕ заменяет полный прогон) =="
-else
-  echo "== 4/5 pytest tests/ против снапшота (HEALTH_DATA_DIR + HEALTH_SECRETS_DIR = staging) =="
+# --- follow_run: begin ---
+# Забирает вывод и ждёт итог короткими запросами. Обрыв и сон MacBook прогону безразличны: считаем
+# неудачные запросы ПОДРЯД, а не часы — после пробуждения часы показали бы ложный таймаут.
+# Первой строкой ответа — «размер_лога жив итог…», дальше байты лога с места остановки; пришло
+# байтов меньше обещанного — ответ оборван, выбрасываем и спрашиваем заново.
+# → 0: итог в VERDICT; 75: связь не вернулась; 70: прогон на Studio умер без итога.
+follow_run() {
+  local off=0 miss=0 rc size alive verdict buf
+  buf="$(mktemp -t stand_poll)"
+  while :; do
+    rc=0
+    ssh "$STUDIO" "cd '$STAGING' || exit 3; p=\$(cat .run.pid); a=0; ps -o command= -p \"\$p\" | grep -q stand_run.sh && a=1; v=\$(cat .run.rc 2>/dev/null); s=\$((\$(wc -c < .run.log))); echo \$s \$a \$v; [ \$s -gt $off ] && tail -c +$((off + 1)) .run.log | head -c \$((s - $off)); true" >"$buf" 2>/dev/null || rc=$?
+    size=""; read -r size alive verdict <"$buf" || :
+    if ((rc == 0)) && [[ "$size" =~ ^[0-9]+$ ]] && (( $(tail -n +2 "$buf" | wc -c) == size - off )); then
+      ((miss == 0)) || echo "▶ связь со Studio вернулась, продолжаю"
+      miss=0
+      tail -n +2 "$buf"; off=$size
+      if [[ -n "$verdict" ]]; then VERDICT="$verdict"; rm -f "$buf"; return 0; fi
+      if ((alive == 0)); then rm -f "$buf"; return 70; fi
+      sleep "${STAND_POLL:-10}"
+    elif ((rc == 3)); then
+      rm -f "$buf"; return 70
+    else
+      miss=$((miss + 1))
+      ((miss == 1)) && echo "⏳ Studio не ответила — прогон там идёт сам, жду связь" >&2
+      ((miss >= ${STAND_LINK_TRIES:-240})) && { rm -f "$buf"; return 75; }
+      sleep "${STAND_LINK_PAUSE:-15}"
+    fi
+  done
+}
+# --- follow_run: end ---
+rc=0; follow_run || rc=$?
+if ((rc == 75)); then
+  [[ -n "${STAND_RUN_KEY:-}" ]] && KEEP_STAND=1
+  say_link_lost "ожидание итога"; exit 75
+elif ((rc != 0)); then
+  echo "❌ прогон на Studio прервался без итога (перезагрузка или остановлен) — вердикта нет, повтори." >&2
+  exit 1
 fi
-# Вывод pytest дублируется в файл, чтобы число passed доехало до отметки о прогоне (28.09):
-# раньше его видел только тот, кто смотрел в терминал, и в записки нитей оно шло «из вывода».
-# Код возврата — через pipefail (стоит в шапке): tee возвращает 0, значит rc конвейера = rc ssh,
-# то есть pytest. Отказ самого tee тоже даст rc≠0 — красный, а не ложно-зелёный.
-PYTEST_OUT="$(mktemp -t pytest_out)"
-set +e
-ssh "$STUDIO" "cd '$STAGING' && echo \$\$ > .run.pid && HEALTH_DATA_DIR='$STAGING' HEALTH_SECRETS_DIR='$STAGING_SECRETS' HEALTH_REFERENCE_DIR='$STAGING/reference' exec $PY -m pytest $TARGET -q --tb=short -m 'not slow and not requires_anthropic_key and not owner_env'" | tee "$PYTEST_OUT"
-RC=$?
-set -e
-say_if_link_lost "$RC"
-PASSED="$(grep -Eo '[0-9]+ passed' "$PYTEST_OUT" | tail -1 | grep -Eo '[0-9]+' || true)"
-rm -f "$PYTEST_OUT"
+read -r COLOR RC_FF RC RC_GUARD PASSED <<<"$VERDICT"
 
 if [[ "$PARTIAL" -eq 1 ]]; then
   # Код-гард гоняет ВЕСЬ монитор — для подмножества тестов это не по адресу и
   # только маскировало бы, что прогон частичный.
   echo
-  if [ "$RC" -eq 0 ]; then
+  if [[ "$COLOR" == green ]]; then
     echo "🟡 ЧАСТИЧНЫЙ PASS — селектор '$TARGET'. Код-гард НЕ гонялся."
     echo "   Это НЕ вердикт о регрессии: полный прогон обязателен до коммита."
     exit 0
@@ -277,19 +346,8 @@ if [[ "$PARTIAL" -eq 1 ]]; then
   fi
 fi
 
-# Шаг 5 (2026-07-17): закрывает класс «сломанный check() в integrity_tests». pytest НЕ ловит его
-# (монитор здесь не гоняется — он про живые данные; а check() глотает исключение → зелёно), баг
-# всплывал лишь в ночном --json. Страж гоняет монитор на снапшоте и падает ТОЛЬКО на ошибках КОДА
-# (NameError/typo/импорт/сигнатура), игнорируя data-FAIL/WARN (на суточном снапшоте они ложны).
-echo "== 5/5 integrity code-guard: монитор на снапшоте, ТОЛЬКО ошибки КОДА (data-FAIL игнор) =="
-set +e
-ssh "$STUDIO" "cd '$STAGING' && echo \$\$ > .run.pid && HEALTH_DATA_DIR='$STAGING' HEALTH_SECRETS_DIR='$STAGING_SECRETS' HEALTH_REFERENCE_DIR='$STAGING/reference' exec $PY scripts/integrity_code_guard.py"
-RC_GUARD=$?
-set -e
-say_if_link_lost "$RC_GUARD"
-
 echo
-if [ "$RC" -eq 0 ] && [ "$RC_GUARD" -eq 0 ]; then
+if [[ "$COLOR" == green ]]; then
   echo "✅ PASS — регрессия кода зелёная + монитор без код-ошибок. Деплой-target и канон не тронуты."
   # Отметка о прогоне — единственное, что обнуляет возраст доказательства (Р-3).
   # Ставится ТОЛЬКО здесь: полный прогон + зелёный. Частичный говорит о подмножестве,
@@ -301,17 +359,19 @@ if [ "$RC" -eq 0 ] && [ "$RC_GUARD" -eq 0 ]; then
   if ! git -C "$LOCAL_REPO" diff --quiet || ! git -C "$LOCAL_REPO" diff --cached --quiet; then
     SHA="$SHA+wip"
   fi
-  ssh "$STUDIO" "mkdir -p ~/health_scripts/logs && printf '%s\n' \
+  [[ "$PASSED" =~ ^[0-9]+$ ]] || PASSED=""
+  link_retry ssh "$STUDIO" "mkdir -p ~/health_scripts/logs && printf '%s\n' \
     '{\"ran_at\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\", \"commit\": \"$SHA\", \"full\": true, \"where\": \"staging\", \"passed\": ${PASSED:-null}}' \
-    > ~/health_scripts/logs/suite_last_run.json"
+    > ~/health_scripts/logs/suite_last_run.json" \
+    || echo "   ⚠ отметка о прогоне не записана (связь) — на вердикт не влияет" >&2
   # Монитор владельца живёт в контейнере и читает отметку из СВОИХ logs/ (30.09) — туда же копия.
-  ssh "$STUDIO" "[ \"\$(cat ~/health/RUNTIME 2>/dev/null)\" = container ] || exit 0
+  link_retry ssh "$STUDIO" "[ \"\$(cat ~/health/RUNTIME 2>/dev/null)\" = container ] || exit 0
     export PATH=/opt/homebrew/bin:\$PATH
     docker --context colima-health cp ~/health_scripts/logs/suite_last_run.json health-cron-1:/app/logs/suite_last_run.json" \
     || echo "   ⚠ отметка в контейнер не доставлена — монитор владельца её не увидит"
   echo "   отметка о прогоне: logs/suite_last_run.json ($SHA, passed=${PASSED:-?})"
   exit 0
 else
-  echo "❌ FAIL (pytest rc=$RC, integrity-code rc=$RC_GUARD) — почини ДО коммита. Канон не тронут."
+  echo "❌ FAIL (fail-fast rc=$RC_FF, pytest rc=$RC, integrity-code rc=$RC_GUARD) — почини ДО коммита. Канон не тронут."
   exit 1
 fi

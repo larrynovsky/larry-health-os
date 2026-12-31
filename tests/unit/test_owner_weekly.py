@@ -26,6 +26,9 @@ def channel(monkeypatch):
     monkeypatch.setattr(weekly.parked_decisions, "list_open", lambda *a: [])
     import night_cycle
     monkeypatch.setattr(night_cycle, "standing_count", lambda: 0)
+    # Строка потерь на модели (api_waste, ff8ce90) читает НАСТОЯЩИЙ журнал расходов: в контейнере, где он
+    # есть, сводка получала лишнюю строку и 4 теста краснели (29.12, §20). Здесь судится доставка, не потери.
+    monkeypatch.setattr(weekly.api_waste, "weekly_line", lambda *a, **k: None)
     sent = []
     monkeypatch.setattr(notify, "notify_operator", lambda text: sent.append(text) or "telegram")
     return sent
@@ -169,3 +172,20 @@ def test_standing_findings_age_in_the_summary(channel, monkeypatch):
         ("w2", "другая метка", "другая метка", "fix")])
     weekly.run(monday())
     assert "мелких неполадок, которые пока не мешают: 1" in channel[0]
+
+
+def test_waste_line_is_visible_and_its_failure_does_not_stop_the_digest(channel, monkeypatch):
+    for i in range(12):
+        notify.weekly(f"Учебная новость {i}.")
+    monkeypatch.setattr(weekly.api_waste, "weekly_line", lambda: "Впустую: учебная строка.")
+    weekly.run(monday())
+    assert "Впустую: учебная строка." in channel[0]
+
+    def broken():
+        raise OSError("x")
+    monkeypatch.setattr(weekly.api_waste, "weekly_line", broken)
+    faults = []
+    monkeypatch.setattr(notify, "fault", lambda text, **k: faults.append(text))
+    weekly.receipt_path().unlink()
+    weekly.run(monday())
+    assert len(channel) == 2 and any("api waste" in f for f in faults)

@@ -245,6 +245,9 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         monthly_time=schedule.MONTHLY_REPORT_TIME.strftime("%H:%M"),
         report_timezone=_utc_offset_label(schedule._tenant_tz(schedule.TZ)),
     )
+    import goal_trials
+    if goal_trials.enabled():
+        text += "\n\n" + i18n.t("goals.help")
     await send_md(update.message.reply_text, text=text)
 
 

@@ -1,4 +1,4 @@
-<!-- translation-of: docs/reference/llm_thinking.md sha256:5974f0a5cbb5 -->
+<!-- translation-of: docs/reference/llm_thinking.md sha256:784ff389946e -->
 **English** · [Русский](llm_thinking.md)
 
 # Model thinking: the data the system decides by
@@ -50,7 +50,7 @@ Model properties from a measurement. Written by `llm_admission.py --record-think
 | `reserve_tokens` | thinking reserve: the model's largest thinking on `think` tasks in the measurement. No number — the task does not think |
 | `latency_sec`, `sec_per_token` | the line "time ≈ latency + tokens × seconds per token" over all of the model's calls |
 | `slack_sec` | the measurement's worst upward deviation from that line |
-| `calls`, `date` | how many calls were measured and when |
+| `calls`, `date` | how many calls were measured and when; a row without `sec` (a working call from the spend log) counts only toward the reserve |
 
 There is no extra factor on the reserve: if thinking runs short, the wrapper retries the call with
 double the reserve (point 4 below).
@@ -73,7 +73,9 @@ off 9 of 17 specialist opinions. A thinking profile without a measurement is a r
 5. A thinking call goes as a stream (`stream`): with the reserve the limit is large, and the SDK rejects
    a plain call ("Streaming is required…", measured 2026-10-04). How much went to thinking is written
    to the spend log `logs/agent_api_spend.log` (fields `think_tokens`, `answer_limit`, `attempts`) — the
-   reserve is recalculated from working calls.
+   reserve is recalculated from working calls. Since 2026-12-29 the starved first attempt is written as
+   its own line: it is paid for too. `fp` is the request fingerprint and `run` the run number; `api_waste`
+   uses them to count waste.
 
 This applies to the Anthropic provider only. For OpenAI, Gemini and DeepSeek thinking is governed by
 their provider profile, as before.

@@ -113,7 +113,12 @@ async def _maybe_intake_document(update, context, caption: str) -> bool:
         return False                       # наблюдение, personal или отказ хранилища
     text = _receipts().get(r["label"], i18n.t("documents.reply.photo_document_saved"))
     if r["is_duplicate"]:
-        text = i18n.t("documents.reply.photo_duplicate")
+        # Как у файла-документа (handlers/messages.handle_document): повтор после отказа —
+        # «попробуй ещё», а не дубль. Кадр с вердиктом «не бланк» идёт в разбор мимо гейта.
+        from pathlib import Path
+        from lab_intake_watcher import retry_after_refusal
+        again = await asyncio.to_thread(retry_after_refusal, Path(r["path"]))
+        text = i18n.t("documents.reply.retry" if again else "documents.reply.photo_duplicate")
     await _delegate_to_generic_photo(update, context)   # разбор в чат остаётся мгновенным
     await update.message.reply_text(text)
     return True

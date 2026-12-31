@@ -51,9 +51,9 @@ def test_честный_финальный_вариант_не_помечает�
 def test_помеченная_гипотеза_не_уходит_человеку(monkeypatch):
     sent = []
     monkeypatch.setattr(hh, "_notify_specialist", lambda text, reply_markup=None: sent.append(text))
-    hh._notify_patient_view(1, {"one_line_statement": "x", "absence_claims_blocked": HIT})
+    hh.notify_patient_view(1, {"one_line_statement": "x", "absence_claims_blocked": HIT})
     assert sent == []
-    hh._notify_patient_view(2, {"one_line_statement": "x"})
+    hh.notify_patient_view(2, {"one_line_statement": "x"})
     assert len(sent) == 1
 
 
@@ -61,3 +61,17 @@ def test_поправка_в_истории_сама_не_читается_ка�
     import gp_context as gc
     text = " ".join(ch._absence_issues(HIT))
     assert gc.absent_claims_contradicted(text, {"Magnesium": "2031-05-30"}, window_days=180) == []
+
+
+def test_замечания_критика_доходят_до_повторного_запроса(monkeypatch):
+    """29.12.2026: замечания клались в observation, а в текст запроса не попадали."""
+    prompts = []
+    monkeypatch.setattr(ch, "generate_hypothesis",
+                        lambda obs: prompts.append(ch._build_user_prompt(obs)) or {"provenance": {}})
+    crits = iter([{"verdict": "regenerate", "critical_issues": ["нет альтернатив"],
+                   "regenerate_feedback": "добавь три объяснения"}, {"verdict": "pass"}])
+    monkeypatch.setattr(ch, "critique_hypothesis", lambda h, observation=None: next(crits))
+    monkeypatch.setattr(ch, "_absence_hits", lambda h: [])
+    ch.generate_hypothesis_with_critique({"summary": "x"})
+    assert "Замечания" not in prompts[0]
+    assert "нет альтернатив" in prompts[1] and "добавь три объяснения" in prompts[1]

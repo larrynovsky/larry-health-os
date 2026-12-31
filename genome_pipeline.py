@@ -139,10 +139,7 @@ def s6_constitutions(notify=False, regen=False, **_):
         if t:
             gc._save(d, t)
         log.info("S6 domain %s: %d симв", d, len(t) if t else 0)
-    try:
-        gc._run_alert_review(targets)
-    except Exception as e:
-        log.warning("alert_review skip: %r", e)
+    gc._announce_update(targets)
 
 
 def s7_verify(**_):
@@ -197,7 +194,7 @@ def main():
     ap.add_argument("--from", dest="from_stage", choices=_ORDER, help="начать со стадии")
     ap.add_argument("--to", dest="to_stage", choices=_ORDER, help="закончить стадией")
     ap.add_argument("--force-import", action="store_true", help="перезаписать raw_snps (identity-guard действует)")
-    ap.add_argument("--notify", action="store_true", help="слать тенанту telegram из alert_review")
+    ap.add_argument("--notify", action="store_true", help="слать тенанту строку об обновлении описаний")
     ap.add_argument("--regen", action="store_true", help="перегенерировать конституции даже если уже есть")
     ap.add_argument("--dry", action="store_true", help="только показать порядок, без исполнения")
     a = ap.parse_args()

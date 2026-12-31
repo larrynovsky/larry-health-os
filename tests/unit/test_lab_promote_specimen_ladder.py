@@ -64,6 +64,13 @@ def test_urine_name_rule_survives():
     assert lab_promote.specimen_of(row) == "urine"
 
 
+def test_fecal_name_beats_page_panel():
+    """Снимок бланка: заголовок материала не читается, панель — догадка модели о странице."""
+    for panel in ("other", "chemistry", None):
+        row = {"panel": panel, "canonical_name": "Fecal_Occult_Blood", "specimen_source": "unknown"}
+        assert lab_promote.specimen_of(row) == "stool", panel
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):

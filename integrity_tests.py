@@ -473,6 +473,18 @@ def check_protocol_fit_cards_delivered():
 check("карточки новых протоколов доставлены", check_protocol_fit_cards_delivered)
 
 
+def check_hypothesis_drafts_move():
+    """Гипотеза-черновик ждёт только ответа человека (hypothesis_factors). Ничего не ждёт, а не начата
+    дольше срока — джоб или судья мёртв, и новые гипотезы пропадают молча."""
+    import config_db
+    import hypothesis_factors
+    stuck = hypothesis_factors.stuck_drafts(config_db.get_config("hypotheses.draft_stuck_hours"))
+    assert not stuck, f"черновики гипотез стоят без причины: {stuck}"
+
+
+check("черновики гипотез не застревают", check_hypothesis_drafts_move)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 if not JSON_OUTPUT:
     print(f"\n[5] Задачи — pipeline постановки задач")
@@ -982,8 +994,12 @@ _ABSENCE_SURFACE_ACCEPTED = {
                   "13.09), а доставленные задачи судит датчик выше",
     "hypothesis_consilium_eval": "тракт «модель→модель»: его текст читает следующая "
                                  "модель, а не человек (решение владельца 14.09, вариант C)",
-    "monthly_consilium": "выход — JSON координатора без одной точки возврата; судится "
-                         "датчиком выше по сохранённым гипотезам (hypotheses_cbcr)",
+    "monthly_consilium": "выход — JSON координатора без одной точки возврата; с 28.12 судья "
+                         "отсутствия при сохранении и при уведомлении (_mark_absence), "
+                         "сохранённое судит и датчик выше (hypotheses_cbcr)",
+    "hypothesis_factors": "выход — вопросы человеку и точечные правки гипотезы, которую сторож "
+                          "судил при рождении; с 29.12 переписанный текст судится заново (_apply), "
+                          "сохранённое судит и датчик выше (hypotheses_cbcr)",
 }
 _ABSENCE_SURFACE_BASELINE = 0   # замер 14.09: открытых трактов не осталось
 
@@ -8026,6 +8042,17 @@ def check_agent_mail_bridge_alive():
 check("Мост почты агентов жив", check_agent_mail_bridge_alive)
 
 
+def check_devops_desk_alive():
+    """Сторож DevOps-агента (devops_desk, хост) прошёл за последние два часа. Нет отметки — его здесь не ставили."""
+    import notify
+    hours = notify.desk_silence_hours()
+    assert hours is None, "devops_desk: guard heartbeat stale/invalid"
+    return {"devops_desk": "alive" if notify.desk_status() else "not_provisioned"}
+
+
+check("Сторож DevOps-агента жив", check_devops_desk_alive)
+
+
 def check_agent_mail_unacked():
     """A letter may not wait for its owner/ack for more than thirty minutes."""
     import agent_mail
@@ -8035,6 +8062,48 @@ def check_agent_mail_unacked():
 
 
 check("Письма агентов подтверждены", check_agent_mail_unacked)
+
+
+def check_task_decision_misses():
+    """Решения ассистента по делам, которые health не принял (task_route, решение владельца 30.12).
+
+    27.12 строки «оставляем без изменений» и «принято к сведению, напоминание не нужно» молча не
+    закрыли #402/#413 на три дня. Теперь отказ получает ответ отправителю, но ответ читает бот и
+    может его проглотить, а владелец журналов не ведёт. Поэтому след в task_decision_misses
+    судит машина: строки за сутки — WARN; если такие же были и 3–14 дней назад, а за сутки
+    снова есть, — FAIL: отказ повторяется, разговор с ассистентом его не чинит."""
+    with db.get_conn() as conn:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='task_decision_misses'").fetchone():
+            return {"не_принято_за_сутки": "нет таблицы"}
+        fresh = conn.execute("SELECT task_id, reason FROM task_decision_misses "
+                             "WHERE at >= datetime('now','-1 day') ORDER BY id").fetchall()
+        older = conn.execute("SELECT count(*) FROM task_decision_misses WHERE at < datetime('now','-3 day') "
+                             "AND at >= datetime('now','-14 day')").fetchone()[0]
+    if fresh:
+        detail = ", ".join(f"#{r['task_id']} {r['reason']}" for r in fresh[:8]) + (
+            f" и ещё {len(fresh) - 8}" if len(fresh) > 8 else "")
+        if older:
+            fail_("решения по делам снова не приняты (повтор через 3+ дня)",
+                  f"{detail}; раньше таких строк {older} — формат «задача #N: <код>» не держится")
+        else:
+            warn("решения по делам не приняты", f"{detail} — ассистенту ушёл ответ, дела как были")
+    return {"не_принято_за_сутки": len(fresh), "раньше_3_14_дней": older}
+
+
+check("Решения ассистента по делам приняты", check_task_decision_misses)
+
+
+def check_goal_trials_moving():
+    """Пробы целей идут (goal_trials): сообщение ушло, предложение вышло, набранный отрезок закрыт.
+    Застрявшая проба тиха: человек месяцами живёт в «пробе», а бот молчит."""
+    import goal_trials
+    if not goal_trials.enabled():
+        return {"goals": "выключено"}
+    stuck = goal_trials.stuck_trials()
+    assert not stuck, "; ".join(stuck[:5])
+
+
+check("пробы целей не застряли", check_goal_trials_moving)
 
 
 
@@ -8484,6 +8553,38 @@ def check_chain_models_thinking_known():
 check("модели цепочек: думание замерено", check_chain_models_thinking_known)
 
 
+def check_answers_cut_by_limit():
+    """WARN: задача за неделю дважды и чаще получила ответ, обрезанный по лимиту длины (27.12).
+
+    Соседний датчик судит, что запас под думание ЗАМЕРЕН, а не что его хватает: запас haiku-5-5,
+    снятый с коротких задач, 73 дня считался замеренным, а мнения консилиума упирались в лимит.
+    Источник — журнал расходов (рабочие вызовы). Порог 2 — один обрезанный ответ бывает случайным."""
+    import api_spend_log
+    if not api_spend_log.LOG_PATH.exists():
+        return {"cut": 0}
+    since = (get_utcnow() - timedelta(days=7)).isoformat(timespec="seconds")
+    calls: dict = {}
+    for line in api_spend_log.LOG_PATH.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if not line.endswith("}"):
+            continue   # строка, которую сейчас дописывает соседний процесс
+        r = json.loads(line)
+        # проба живости просит ответ в несколько токенов намеренно
+        if str(r.get("ts")) < since or not r.get("stop") or r.get("agent") == "model_health_check._ping":
+            continue
+        n = calls.setdefault((r["agent"], str(r.get("model"))), [0, 0])
+        n[0] += r["stop"] == "max_tokens"
+        n[1] += 1
+    cut = {k: v for k, v in calls.items() if v[0] >= 2}
+    if cut:
+        warn("ответы модели обрезаны по лимиту",
+             "; ".join(f"{a} ({m}): {c} из {n}" for (a, m), (c, n) in sorted(cut.items()))
+             + " — поднять лимит ответа или перемерить запас думания (docs/reference/llm_thinking.md)")
+    return {"cut": len(cut)}
+
+
+check("ответы модели не обрезаны по лимиту", check_answers_cut_by_limit)
+
+
 _CORR_RE = __import__("re").compile(r"\br\s*=\s*([+-]?0[.,]\d+)")
 _CORR_WINDOW_DAYS = 30
 
@@ -8521,10 +8622,6 @@ def collect_ungrounded(window_days=None):
                 # находки, и причина её была бы невидима.
                 warn("В принятой вере запись без разбираемого r",
                      f"{c!r:.120} — не попадёт в множество подтверждённых")
-    # Вход самого агента (15.10): до решения владельца по BL-CORR-PROVENANCE-1 п.6 ревью тревог получало
-    # в промпт r таблицы сигналов (снимок калибровки мимо гейта) и цитировало его — две ложные карточки
-    # 07.10. Теперь выдержка (_build_alert_config_excerpt) несёт силу связи только из принятой веры,
-    # то есть из этого же множества `known`; отдельного источника провенанса больше нет.
     sql = ("SELECT agent_type, date, COALESCE(findings,'') || COALESCE(raw_output,'') "
            "FROM agent_reports")
     args = ()

@@ -204,11 +204,7 @@ def _execute_hypothesis(finding, decision):
         )
     except Exception as e:
         log.warning(f"save_cbcr_payload failed: {e}")
-    if flat.get("resolution_type") == "needs_specialist":
-        try:
-            hh._notify_patient_view(mid, cbcr_dict, trigger_label="survivorship")
-        except Exception as e:
-            log.warning(f"notify failed: {e}")
+    # Уведомление шлёт hypothesis_factors, когда черновик станет гипотезой.
     return mid
 
 

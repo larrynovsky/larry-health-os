@@ -25,6 +25,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent))
 
 import health_db as db
+import hypothesis_factors
 from hai_hypotheses import (
     save_hypothesis,
     generate_protocol_from_hypothesis,
@@ -32,6 +33,7 @@ from hai_hypotheses import (
 )
 
 log = logging.getLogger(__name__)
+_TASK_MARK = "hypothesis_test:"
 
 
 class ConcurrentModificationError(Exception):
@@ -82,11 +84,31 @@ def _read_hypothesis_row(memory_id: int) -> dict | None:
 
 # ── Task creation from hypothesis test field ──────────────────────────────────
 
+def open_task_id(memory_id: int) -> int | None:
+    """Открытая задача этой гипотезы. До 30.12 задачи рождались без отпечатка — их узнаём по тексту
+    плана: он равен «что проверить» нынешней или прежней редакции."""
+    row = _read_hypothesis_row(memory_id)
+    try:
+        payload = _json.loads(row["value"] or "{}") if row else {}
+    except (TypeError, ValueError):
+        payload = {}
+    plans = {(p.get("test") or "").strip()[:500] for p in [payload, *(payload.get("history") or [])]} - {""}
+    with db.get_conn() as conn:
+        found = conn.execute(
+            "SELECT id FROM tasks WHERE source='hypothesis_confirm' AND status='open' AND (fingerprint=? "
+            f"OR (fingerprint IS NULL AND content IN ({','.join('?' * len(plans))}))) "
+            "ORDER BY fingerprint IS NULL, id DESC", (_TASK_MARK + str(memory_id), *plans)).fetchone()
+    return found[0] if found else None
+
+
 def _create_task_if_needed(test_text: str, memory_id: int) -> int | None:
-    """Создаёт задачу из поля test, если такой ещё нет (идемпотентно)."""
+    """Одна открытая задача на гипотезу: новая редакция плана заменяет текст прежней задачи, а не ложится
+    рядом. Тот же текст у другой гипотезы — та же задача."""
     if not test_text or not test_text.strip():
         return None
     text = test_text.strip()[:500]
+    own = open_task_id(memory_id)
+    mark = _TASK_MARK + str(memory_id)
     with db.get_conn() as conn:
         conn.execute("PRAGMA busy_timeout=5000")
         # Проверяем дубль
@@ -98,12 +120,17 @@ def _create_task_if_needed(test_text: str, memory_id: int) -> int | None:
         if existing:
             log.info(f"Задача уже существует для гипотезы #{memory_id}, пропускаем")
             return existing[0]
+        if own:
+            conn.execute("UPDATE tasks SET content=?, source_date=?, fingerprint=? WHERE id=? AND status='open'",
+                         (text, get_today().isoformat(), mark, own))
+            log.info(f"Задача #{own} обновлена по новой редакции гипотезы #{memory_id}")
+            return own
         cur = conn.execute(
             """INSERT INTO tasks
-               (source, source_date, type, content, priority, status, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, datetime('now'))""",
+               (source, source_date, type, content, priority, status, fingerprint, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))""",
             ("hypothesis_confirm", get_today().isoformat(),
-             "followup", text, "medium", "open"),
+             "followup", text, "medium", "open", mark),
         )
         task_id = cur.lastrowid
         log.info(f"Задача #{task_id} создана из гипотезы #{memory_id}")
@@ -223,10 +250,19 @@ def resolve_hypothesis(memory_id: int, verdict_dict: dict, *,
     # новый текст по старым числам. Новую версию разбирает переводчик прозы (hypothesis_verdict).
     payload.pop("forecast", None)
     payload.pop("no_forecast_reason", None)
+    payload.pop("eval_error", None)   # вердикт получен — пометка о прошлом сбое больше не верна
 
     # ── confirmed / partial ──────────────────────────────────────────────────
     if verdict in ("confirmed", "partial"):
-        # Применяем revised_hypothesis
+        # Применяем revised_hypothesis — только то, что о человеке известно (hypothesis_factors).
+        # Не проверена — остаётся прежняя редакция: домысел хуже старого текста.
+        if revised:
+            try:
+                revised = hypothesis_factors.ground_revision(revised)
+            except hypothesis_factors.JudgeError as e:
+                notify.fault(f"hypothesis_resolution: revision not checked memory_id={memory_id} ({e})",
+                             person_key=None)
+                revised = {}
         if revised:
             payload["observation"] = revised.get("observation") or payload.get("observation", "")
             payload["mechanism"]   = revised.get("mechanism")   or payload.get("mechanism", "")

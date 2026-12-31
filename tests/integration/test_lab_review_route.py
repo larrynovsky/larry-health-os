@@ -12,12 +12,12 @@ def _make_tenant_db(path):
     c = sqlite3.connect(path)
     c.execute(
         "CREATE TABLE lab_results_staging(run_id TEXT, source_file TEXT, page INT, "
-        "raw_line TEXT, canonical_name TEXT, value REAL, unit TEXT, ref_low REAL, "
+        "raw_line TEXT, canonical_name TEXT, value REAL, value_text TEXT, unit TEXT, ref_low REAL, "
         "ref_high REAL, value_agreement TEXT, oracle_status TEXT, review_status TEXT)"
     )
     c.execute(
         "INSERT INTO lab_results_staging VALUES"
-        "('rr','doc.pdf',1,'Glucose','Glucose',107.0,'mg/dL',70,99,'agree','green','pending')"
+        "('rr','doc.pdf',1,'Glucose','Glucose',107.0,NULL,'mg/dL',70,99,'agree','green','pending')"
     )
     c.commit(); c.close()
 
@@ -31,6 +31,19 @@ def test_get_renders_staging(dashboard_client, tmp_path, monkeypatch):
     assert r.status_code == 200
     assert "Glucose" in r.text
     assert "Добавить в базу" in r.text and "Проверить" in r.text
+
+
+def test_word_result_is_shown_as_printed(dashboard_client, tmp_path, monkeypatch):
+    """Результат словом виден в колонке значения: пустую ячейку с бланком не сверить (27.12)."""
+    client, _ = dashboard_client
+    tdb = tmp_path / "t.db"; _make_tenant_db(tdb)
+    c = sqlite3.connect(tdb)
+    c.execute("INSERT INTO lab_results_staging VALUES('rw','d.jpg',1,'TEST','Test_Word',NULL,"
+              "'NEGATİF','',NULL,NULL,'single','green','pending')")
+    c.commit(); c.close()
+    import dashboard_routers.api_lab_review as m
+    monkeypatch.setattr(m, "_tenant_db", lambda tenant: tdb)
+    assert "<td>NEGATİF</td>" in client.get("/lab-review/rw?tenant=partner").text
 
 
 def test_get_empty_run(dashboard_client, tmp_path, monkeypatch):
@@ -166,9 +179,9 @@ def test_row_shows_printed_name_and_norm_as_on_the_blank(dashboard_client, tmp_p
     tdb = tmp_path / "t.db"; _make_tenant_db(tdb)
     c = sqlite3.connect(tdb)
     c.execute("INSERT INTO lab_results_staging VALUES"
-              "('rr','doc.pdf',1,'Гемоглобин','HGB',15.0,'г/дл',13.1,17.2,'agree','green','pending')")
+              "('rr','doc.pdf',1,'Гемоглобин','HGB',15.0,NULL,'г/дл',13.1,17.2,'agree','green','pending')")
     c.execute("INSERT INTO lab_results_staging VALUES"
-              "('rr','doc.pdf',1,'Базофилы, абс.','Basophils_abs',0.03,'тыс/мкл',NULL,0.2,'agree','green','pending')")
+              "('rr','doc.pdf',1,'Базофилы, абс.','Basophils_abs',0.03,NULL,'тыс/мкл',NULL,0.2,'agree','green','pending')")
     c.commit(); c.close()
     import dashboard_routers.api_lab_review as m
     monkeypatch.setattr(m, "_tenant_db", lambda tenant: tdb)

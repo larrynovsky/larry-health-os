@@ -315,7 +315,7 @@ def _execute_tool(tool_name: str, tool_input: dict) -> str:
             if travel_only:
                 events = cal.get_travel_events(days)
                 if not events:
-                    return "Поездок в календаре не найдено."
+                    return cal.travel_absence_line(days)
                 lines = []
                 for e in events:
                     loc = f" [{e['location']}]" if e.get("location") else ""

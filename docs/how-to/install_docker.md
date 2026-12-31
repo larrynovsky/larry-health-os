@@ -1,4 +1,4 @@
-<!-- install-provenance: sha256:9e80aa681225 -->
+<!-- install-provenance: sha256:5dc6ddef3e91 -->
 [English](install_docker.en.md) · **Русский**
 
 # Как поставить систему в Докере
@@ -36,7 +36,7 @@ cd health_scripts
 python3 scripts/install.py --docker --tz Europe/Berlin
 ```
 
-Строка итога: `cron 25, service 3, env 1, host 6, none 4 (всего 39)`. В `build/docker/`
+Строка итога: `cron 25, service 3, env 1, host 7, none 4 (всего 40)`. В `build/docker/`
 появятся `compose.yaml` и `.env`, в корне — `.dockerignore`. Всё это генерируется; руками не правят.
 
 ## 2. Собрать образ

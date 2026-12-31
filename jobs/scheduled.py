@@ -1717,6 +1717,24 @@ def register(app):
         job_kwargs={"max_instances": 1},
     )
 
+    # Черновики гипотез: спросить неизвестное, начать проверенное (hypothesis_factors, 27.12).
+    app.job_queue.run_repeating(
+        advance_hypothesis_drafts_job,
+        interval=300,
+        first=240,
+        name="advance_hypothesis_drafts",
+        job_kwargs={"max_instances": 1},
+    )
+
+    # Цели и пробы: двинуть пробу, предложить следующую, доставить сообщения (goal_trials, 30.12).
+    app.job_queue.run_repeating(
+        advance_goals_job,
+        interval=300,
+        first=260,
+        name="advance_goals",
+        job_kwargs={"max_instances": 1},
+    )
+
     # Outbox вопросов — каждые 5 мин (2026-09-12, нить question-answer-channel):
     # у вопроса ответ это текст, и до этой нити его некуда было написать —
     # ремайндер принимает только галочку. Дроссель questions.max_per_day внутри.
@@ -2038,6 +2056,29 @@ async def deliver_agent_mail_job(context: ContextTypes.DEFAULT_TYPE) -> None:
                 notify.fault(f"agent_mail: publish_peers failed ({type(exc).__name__})", person_key=None)
             letters = agent_mail.pull_inbox()
             for letter in letters[:agent_mail.budget_left()]:
+                # Снимок поездок (trips-snapshot 30.12) — служебное письмо: не факты и не вопрос модели.
+                # Приём и короткий ответ отправителю; общим путём письмо не идёт, даже при сбое приёма.
+                import trips_snapshot
+                if trips_snapshot.is_snapshot_letter(letter):
+                    try:
+                        outcome = await asyncio.to_thread(trips_snapshot.record_snapshot_letter, letter)
+                    except Exception as exc:   # silent-ok: громко в notify.fault
+                        outcome = f"refused:intake failed ({type(exc).__name__})"
+                    if outcome.startswith("refused"):
+                        notify.fault(f"trips_snapshot: {outcome[:160]}", person_key=None)
+                    agent_mail.record_taken(letter["key"])
+                    agent_mail.mark_shown(letter["key"])
+                    # Ответ — только своему отправителю и только о беде: «принято» эхом гоняло бы
+                    # два бота по кругу, а чужому отправителю отвечать незачем (журнал сбоев видит его).
+                    if outcome not in ("saved", "duplicate") and letter.get("peer") in trips_snapshot.senders():
+                        try:
+                            await asyncio.to_thread(
+                                agent_mail.send, [letter["peer"]], "Re: " + trips_snapshot.SUBJECT,
+                                trips_snapshot.reply_text(outcome), kind="notice",
+                                reply_to=letter["message_id"])
+                        except Exception as exc:   # silent-ok: громко в notify.fault; снимок уже принят
+                            notify.fault(f"trips_snapshot: reply failed ({type(exc).__name__})", person_key=None)
+                    continue
                 try:
                     import agent_reply
                     await asyncio.to_thread(agent_reply.queue_fact_questions, letter)
@@ -2096,6 +2137,26 @@ async def deliver_protocol_cards_job(context: ContextTypes.DEFAULT_TYPE) -> None
                          person_key=None)
             continue
         await asyncio.to_thread(protocol_fit.mark_delivered, card["id"])
+
+
+async def advance_hypothesis_drafts_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Гипотеза начинается, когда каждый её фактор образа жизни известен или спрошен."""
+    import hypothesis_factors
+    try:
+        started = await asyncio.to_thread(hypothesis_factors.advance_drafts)
+        if started:
+            log.info(f"advance_hypothesis_drafts: начаты {started}")
+    except Exception as exc:   # silent-ok: громко в notify.fault, черновики ждут следующего прохода
+        notify.fault(f"hypothesis_factors: drafts pass failed ({type(exc).__name__})", person_key=None)
+
+
+async def advance_goals_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Ход целей и проб. Выключено (goals.enabled) — ничего не делает."""
+    try:
+        from handlers import goals
+        await goals.run(context.application.bot, owner_chat_id())
+    except Exception as exc:   # silent-ok: громко в notify.fault; застрявшую пробу назовёт ночной датчик
+        notify.fault(f"goals: pass failed ({type(exc).__name__})", person_key=None)
 
 
 # ── Outbox вопросов (нить question-answer-channel, 2026-09-12) ───────────────

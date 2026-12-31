@@ -106,7 +106,8 @@ def test_help_covers_registered_entrypoints_without_restoring_action_commands():
     buttons = {"stop", "end", "confirm", "hreject", "retire", "hyp", "eval_hypothesis",
                "done", "dismiss", "approve", "reject"}
     for lang in ("ru", "en"):
-        help_text = _yaml(lang)["common.help.commands"].replace("\\_", "_")
+        # /goal показывается в справке, только когда цели включены (handlers/meta.py)
+        help_text = "\n".join(_yaml(lang)[k] for k in ("common.help.commands", "goals.help")).replace("\\_", "_")
         listed = set(re.findall(r"^/(\w+)", help_text, re.M))
         assert listed == registered - buttons
         assert not listed & buttons

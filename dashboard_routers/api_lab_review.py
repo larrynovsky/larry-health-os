@@ -105,7 +105,7 @@ def lab_review(run_id: str, tenant: str = "", show: str = "waiting"):
         if show != "all":
             where += " AND " + ("review_status='pending'" if show == "pending" else WAITING_REVIEW_SQL)
         rows = c.execute(
-            "SELECT source_file, page, raw_line, canonical_name, value, unit, "
+            "SELECT source_file, page, raw_line, canonical_name, value, value_text, unit, "
             "ref_low, ref_high, value_agreement, oracle_status, review_status "
             f"FROM lab_results_staging WHERE {where} "
             "ORDER BY (value_agreement!='disagree'), (canonical_name IS NOT NULL), source_file, page",
@@ -119,7 +119,8 @@ def lab_review(run_id: str, tenant: str = "", show: str = "waiting"):
     for i, r in enumerate(rows):
         flag = {"disagree": "🔴", "single": "🔵"}.get(r["value_agreement"], "")
         canon = _name_cell(r["raw_line"], r["canonical_name"])
-        val = "" if r["value"] is None else _esc(r["value"])
+        # Результат словом («NEGATİF») — как напечатан: его сверяют с бланком.
+        val = _esc(r["value_text"] if r["value"] is None else r["value"])
         ref = _esc(_ref_text(r["ref_low"], r["ref_high"]))
         vval = "" if r["value"] is None else r["value"]
         payload = f'{r["source_file"]}|||{r["canonical_name"] or r["raw_line"]}|||{vval}'

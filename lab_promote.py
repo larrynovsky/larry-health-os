@@ -130,6 +130,11 @@ def _specimen(r) -> str:
         cls = specimen_class(r.get("specimen"))
         if cls:
             return cls
+    # Имя канона называет материал прямо; панель — артефакт страницы. У снимка заголовок
+    # бланка не читается (page_facts — только PDF), и без этой ступени кал с фото лёг бы
+    # в канон как 'other', рядом с той же строкой под 'stool'.
+    if (r.get("canonical_name") or "").startswith("Fecal_"):
+        return "stool"
     p = (r.get("panel") or "").strip().lower()
     if p in _SPECIMEN_BY_PANEL:
         return _SPECIMEN_BY_PANEL[p]

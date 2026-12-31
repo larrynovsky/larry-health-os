@@ -59,7 +59,8 @@ Verification is one line; a real email will arrive:
   a person maintains manually in the thread journal (in the private part of the project); closed threads are filtered out by
   that status. The email names only threads that crossed the threshold this week;
   threads stalled since previous weeks appear as a count, or the same four names week after
-  week stop being read. Each such thread also has a card in the console, and
+  week stop being read. Each such thread also has a card in the console (at most five at a
+  time, `night_cycle.STALLED_OPEN_MAX`: answer one and the next arrives), and
   it will never close by default: “finish or close” is a question with
   no meaningful default answer. The duration has one home:
   `night_cycle.STALLED_DAYS`, and a test checks it against this line.

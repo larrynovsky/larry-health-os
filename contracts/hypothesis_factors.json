@@ -1,0 +1,137 @@
+{
+  "module": "hypothesis_factors",
+  "public": [
+    "evidence",
+    "own_words",
+    "remember_said",
+    "judge_factors",
+    "rewrite",
+    "ask_about",
+    "ground_report",
+    "ground_revision",
+    "drafts",
+    "advance_drafts",
+    "recheck",
+    "stuck_drafts"
+  ],
+  "depends_on": [
+    {
+      "module": "health_db",
+      "uses": [
+        "get_conn",
+        "get_memory",
+        "get_lab_history",
+        "save_task",
+        "get_cbcr_payload",
+        "save_cbcr_payload"
+      ],
+      "why": "черновики и вопросы живут в memory и tasks; карточка гипотезы — hypotheses_cbcr"
+    },
+    {
+      "module": "memory_facts_db",
+      "uses": [
+        "get_facts",
+        "save_fact",
+        "derive_temporal_class"
+      ],
+      "why": "слова человека как улики; сказанное в консультации кладётся туда же",
+      "legacy": "контракта ещё нет; используются только эти три имени"
+    },
+    {
+      "module": "metrics_db",
+      "uses": [
+        "render_all_metrics"
+      ],
+      "why": "собранные показатели как улики",
+      "legacy": "контракта ещё нет; используется только render_all_metrics"
+    },
+    {
+      "module": "treatment_db",
+      "uses": [
+        "get_medications"
+      ],
+      "why": "подтверждённое лечение как улика",
+      "legacy": "контракта ещё нет; используется только get_medications"
+    },
+    {
+      "module": "labs_db",
+      "uses": [
+        "result_parts"
+      ],
+      "why": "последние анализы как улики",
+      "legacy": "контракта ещё нет; используется только result_parts"
+    },
+    {
+      "module": "hai_core",
+      "uses": [
+        "get_client",
+        "get_model",
+        "answer_language"
+      ],
+      "why": "вызов модели",
+      "legacy": "контракта ещё нет; те же три имени у всех вызовов модели"
+    },
+    {
+      "module": "llm_client",
+      "uses": [
+        "answer_text"
+      ],
+      "why": "текст ответа модели",
+      "legacy": "контракта ещё нет; единственное имя"
+    },
+    {
+      "module": "notify",
+      "uses": [
+        "fault"
+      ],
+      "why": "сбой судьи — в инженерную очередь",
+      "legacy": "контракта ещё нет; единственное имя"
+    },
+    {
+      "module": "i18n",
+      "uses": [
+        "t"
+      ],
+      "why": "пометки под заключением — ключи hypothesis_factors.*"
+    },
+    {
+      "module": "_time_inject",
+      "uses": [
+        "get_now",
+        "get_today"
+      ],
+      "why": "замораживаемое «сейчас»",
+      "legacy": "шов времени без контракта"
+    },
+    {
+      "module": "assessment_scheduler",
+      "uses": [
+        "load_instrument"
+      ],
+      "why": "тексты вопросов и подписи ответов опросника: ответ человека — улика",
+      "legacy": "планировщик опросников без контракта"
+    },
+    {
+      "module": "problems_db",
+      "uses": [
+        "get_problem_list"
+      ],
+      "why": "диагнозы карты — улика о самом диагнозе",
+      "legacy": "дом списка проблем без контракта"
+    }
+  ],
+  "disposability": {
+    "verdict": "disposable",
+    "items": {
+      "D1": "один домен: известно ли о человеке то, на что опирается гипотеза (привычка, обстановка, ощутимое проявление тела), и что делать, если нет",
+      "D2": "вход — advance_drafts (джоб), ground_report и ground_revision (пересмотр), remember_said (слова из консультации), recheck (разово рукой), stuck_drafts (датчик); judge_factors, rewrite, ask_about, evidence, drafts — их части, видимые тестам и замеру",
+      "D3": "соседи — только через публичные имена",
+      "D4": "~700 строк, треть — четыре промпта",
+      "D5": "tests/unit/test_hypothesis_factors.py; 83 мутации, каждая краснеет (plans/mutate_hypothesis_factors_2026-12-27.py)",
+      "D6": "состояние — в payload черновика и в tasks, своей таблицы нет; категория черновика — одна константа DRAFT"
+    },
+    "rationale": "Переписывается по контракту и тестам: модель предлагает, код сверяет ссылку на улику, вопросы идут общим каналом.",
+    "date": "2026-12-27",
+    "oracle": "tests/unit/test_hypothesis_factors.py"
+  }
+}

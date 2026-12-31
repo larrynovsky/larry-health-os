@@ -26,8 +26,10 @@ Public API:
 """
 from __future__ import annotations
 
+import api_spend_log
 import llm_client
 import hai_core
+import hypothesis_factors
 
 import json
 import logging
@@ -56,16 +58,8 @@ MAX_TOKENS_GEN = 8000
 
 
 # ── W5A-INT-7: cost estimation (Anthropic pricing) ─────────────────────────
-# Per 1M tokens, $USD. Источник: Anthropic pricing page.
-# Sonnet 4.x: $3/$15. Haiku 4.5: $1/$5 (audit 2026-06-17 — раньше тут стоял
-# устаревший прайс Haiku 3.5 $0.8/$4.0; расхождение с monthly_api_report.PRICES
-# теперь закрыто, см. tests/unit/test_model_pricing.py).
-_PRICING_PER_MTOK = {
-    "claude-sonnet-4-6":         {"input": 3.0, "output": 15.0},
-    "claude-sonnet-4-5":         {"input": 3.0, "output": 15.0},
-    "claude-haiku-4-5":          {"input": 1.0, "output": 5.0},
-    "claude-haiku-4-5-20251001": {"input": 1.0, "output": 5.0},
-}
+# USD за миллион токенов; дом цен — methodology/llm_prices.json (свой список здесь отставал).
+_PRICING_PER_MTOK = api_spend_log.prices()
 
 
 def _estimate_cost_usd(usage, model: str) -> float:
@@ -319,6 +313,10 @@ def _build_user_prompt(observation: dict) -> str:
     summary = observation.get("summary", "—")
     details = observation.get("details", {})
     patient_ctx = observation.get("patient_context", "")
+    # До 29.12.2026 замечания критика клались в observation и сюда не попадали: повтор шёл
+    # с тем же текстом запроса, вслепую (13 из 25 повторов с 23.10 — токен в токен).
+    feedback = observation.get("regenerate_feedback") or ""
+    feedback = f"## Замечания к предыдущей попытке\n{feedback}\n\n" if feedback else ""
     return (
         f"# Триггер генерации\n\n"
         f"**Тип:** {trigger}\n"
@@ -327,6 +325,7 @@ def _build_user_prompt(observation: dict) -> str:
         f"```json\n{json.dumps(details, ensure_ascii=False, indent=2)}\n```\n\n"
         f"## Контекст пациента (если краткое в payload — иначе бери из памяти manifest)\n"
         f"{patient_ctx}\n\n"
+        f"{feedback}"
         f"# Задача\n\n"
         f"Сформулируй полноценную клиническую гипотезу по CBCR-методологии.\n"
         f"Применяй illness_script (4 слота), semantic qualifiers, ≥3 alternative_explanations,\n"
@@ -380,7 +379,7 @@ def generate_hypothesis(observation: dict) -> dict:
     '''
     manifest = _load_manifest()
     patient_block = _build_patient_context_block()  # W5A-D6: per-call из БД
-    system_prompt = manifest + patient_block + hai_core.answer_language()
+    system_prompt = manifest + patient_block + hypothesis_factors.RULE + hai_core.answer_language()
     client = _get_client()
     tool_schema = get_tool_schema()
 
@@ -1003,7 +1002,7 @@ def generate_hypothesis_with_critique(observation: dict) -> dict:
     # Последний вариант раньше не судился вовсе: ложь, пережившая обе попытки, уходила
     # человеку уведомлением needs_specialist. Теперь судья смотрит и его; поправить текст
     # нечем (попытки кончились), поэтому гипотеза сохраняется как след, но помечается —
-    # _notify_patient_view её не отправляет, ночной датчик считает «задержанной», не ложью
+    # notify_patient_view её не отправляет, ночной датчик считает «задержанной», не ложью
     # в доставленном.
     hits = _absence_hits(hyp)
     if hits:

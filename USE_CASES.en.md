@@ -1,4 +1,4 @@
-<!-- translation-of: USE_CASES.md sha256:e27d7584dae8 -->
+<!-- translation-of: USE_CASES.md sha256:59ef1e04c67a -->
 **English** · [Русский](USE_CASES.md)
 
 # USE_CASES.md — Larry Health OS use cases
@@ -194,7 +194,7 @@ in this file.
 |---|---|---|---|---|---|
 | `UC-E-01` | 5 constitutions: two-step generation of text + diff, does not start without SNP/longitudinal data | P1 | integration | implemented | proposed |
 | `UC-E-02` | SNP source = `genetic_variants`, not the empty `promethease_variants` | P0 | check | implemented | proposed |
-| `UC-E-03` | `_run_alert_review()` raises critical findings after the generation of 5 constitutions | P1 | check | implemented | proposed |
+| `UC-E-03` | After the guides are rebuilt the person gets a short message: up to three items, “to do” and “ask your doctor”, with values from the database, or one line saying there is nothing to do; a threshold review is neither requested nor sent (owner's decision 2026-12-27) | P1 | check | implemented | proposed |
 
 ### F. Hypotheses and experiments
 

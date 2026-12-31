@@ -88,7 +88,7 @@ def _log(msg: str) -> None:
 def _send_telegram(text: str) -> None:
     import notify
     import i18n
-    notify.weekly(i18n.t("owner.weekly.regression"))
+    notify.technical("test_regression", i18n.t("owner.weekly.regression"), otherwise=notify.weekly)
 
 
 def _create_reminder(title: str, body: str, due_hour: int = 10) -> bool:

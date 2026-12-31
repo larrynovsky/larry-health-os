@@ -4,6 +4,7 @@
     "route",
     "hand_over",
     "nudge",
+    "decision_lines",
     "close_from_letter",
     "overdue_assistant_tasks"
   ],
@@ -29,9 +30,11 @@
         "get_unanswered_bot_tasks",
         "mark_followup_sent",
         "get_task",
-        "resolve_task"
+        "resolve_task",
+        "get_conn",
+        "log_repair"
       ],
-      "why": "таблица tasks — фасад tasks_db; свой SQL по tasks был бы вторым писателем"
+      "why": "таблица tasks — фасад tasks_db; свой SQL по tasks был бы вторым писателем; срок по «назначено» — UPDATE tasks в одной транзакции с log_repair, промахи — task_decision_misses"
     },
     {
       "module": "config_db",
@@ -59,7 +62,8 @@
   "contract": {
     "overdue": "overdue_assistant_tasks reads tasks.assistant_overdue_grace_days (single fallback 2, whole days >=0) and tasks.assistant_no_deadline_days (single fallback 14, whole days >=1). Only assistant route, open handed-over deeds, followup_sent_at NULL. ISO deadline date is evaluated after end of UTC day plus grace; without deadline, elapsed time since first hand_over request must exceed waiting days. Ack and replies do not affect eligibility; any task closure excludes it.",
     "delivery": "Existing task_nudge_job groups dated/undated deeds with separate i18n captions; task_agent.format_open_tasks_message + task_keyboard + send_long, batches <=20. Tenant-local task_overdue.lock. Mark followup only after all receipt IDs; log count, no fault for overdue deeds. Actual config/storage/transport errors still journal faults. Nudge failure does not block fallback.",
-    "limits": "Legacy requests lack task_ids, so explicit backfill is required. No exactly-once guarantee across Telegram/SQLite crash or ambiguous acknowledgement. No new bridge protocol or schema."
+    "limits": "Legacy requests lack task_ids, so explicit backfill is required. No exactly-once guarantee across Telegram/SQLite crash or ambiguous acknowledgement. No new bridge protocol or schema.",
+    "decisions": "close_from_letter: only allowed_peers; only lines starting with «задача #» (quotes '>' and mid-sentence ignored). Codes сделано|выполнено→completed, отменено|не нужно→dismissed, resolved_text = whole line; назначено DD.MM.YYYY → new deadline for open task, strictly after today, year required; old deadline and followup_sent_at go to data_repair_log (run_id task_decision:<message-id>, revert_repairs), followup_sent_at reset; letter older than last deadline change ignored. в работе changes nothing; on closed task → miss. Every unaccepted line → task_decision_misses (UNIQUE message_id,task_id) and ONE notice reply per letter without lines starting «задача #»."
   },
   "followup_policy": {
     "decision": "deed",

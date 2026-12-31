@@ -18,8 +18,10 @@ Wave 5H (2026-05-14).
 """
 from __future__ import annotations
 
+import api_spend_log
 import llm_client
 import hai_core
+import hypothesis_factors
 import consilium_roster
 
 import asyncio
@@ -118,9 +120,8 @@ def _self_report_lines(end_date: date, period_days: int) -> list[str]:
     import json as _json
     start = str(end_date - timedelta(days=period_days))
     out: list[str] = []
-    for r in db.get_recent_labs(n_days=period_days, exclude_pro=False):
-        if str(r.get("source") or "").startswith("instrument:") and start <= str(r.get("date")) <= str(end_date):
-            out.append(f"  - {r['test_name']}: {r.get('value')} {r.get('unit') or ''} ({r.get('date')})".rstrip())
+    import assessment_importer
+    out += [f"  - {line}" for line in assessment_importer.score_lines(start, end_date)]
     for m in db.get_memory(category="survivorship_note", n=50):
         if str(m.get("date") or "") >= start:
             try:
@@ -290,17 +291,18 @@ def _build_consilium_input(end_date: date, period_days: int) -> str:
         try:
             with db.get_conn() as conn:
                 rows = conn.execute(
-                    "SELECT test_name, value, unit, date, COALESCE(specimen,'blood') sp "
-                    "FROM lab_results r WHERE value IS NOT NULL AND date = "
+                    "SELECT test_name, value, value_text, unit, date, COALESCE(specimen,'blood') sp "
+                    "FROM lab_results r WHERE COALESCE(value, value_text) IS NOT NULL AND date = "
                     "(SELECT MAX(date) FROM lab_results r2 WHERE r2.test_name=r.test_name) "
                     "ORDER BY sp, test_name"
                 ).fetchall()
             if rows:
+                import labs_db as _ldb
                 lab_lines = ["  Текущая панель анализов (последняя дата на аналит; cold-start, трендов пока нет):"]
                 for r in rows:
                     u = f" {r['unit']}" if r["unit"] else ""
                     tag = "" if r["sp"] == "blood" else f" [{r['sp']}]"
-                    lab_lines.append(f"    {r['test_name']}{tag}: {r['value']}{u} ({r['date']})")
+                    lab_lines.append(f"    {r['test_name']}{tag}: {_ldb.result_text(r)}{u} ({r['date']})")
         except Exception as e:
             log.warning(f"labs current-snapshot: {e}")
 
@@ -709,12 +711,13 @@ def _run_coordinator(input_pkg: str, round_b_findings: list[dict]) -> dict:
             # 12.11: прогон на копии с полем forecast — 19 702 токена при пределе 20 000 (98,5%), 7 гипотез;
             # сам forecast — ~1 тыс. знаков из 27,5 тыс. 04.10 (решение владельца): 14.6k и 15.1k при 16k → 20k.
             max_tokens=28000,
-            system=COORDINATOR_TASK + _forecast_task() + hai_core.answer_language(),
+            system=COORDINATOR_TASK + _forecast_task() + hypothesis_factors.RULE + hai_core.answer_language(),
             messages=[{"role": "user", "content": input_pkg + findings_text}],
         )
         text = llm_client.answer_text(resp).strip()
     except Exception as e:
         log.error(f"Coordinator failed: {e}")
+        api_spend_log.run_failed("coordinator_api_error")
         return {"hypotheses": [], "no_hypotheses_reason": f"API error: {e}"}
 
     try:
@@ -723,6 +726,7 @@ def _run_coordinator(input_pkg: str, round_b_findings: list[dict]) -> dict:
     except Exception:
         parsed = None
     if not parsed:
+        api_spend_log.run_failed("coordinator_unreadable")
         log.warning(f"Coordinator не вернул JSON. text[:300]: {text[:300]}")
         if getattr(resp, "stop_reason", None) == "max_tokens":
             # Обрыв на пределе ответа выглядел как «консилиум не нашёл тем» — месяц терялся молча
@@ -793,6 +797,7 @@ def _save_consilium_hypothesis(hyp: dict) -> int | None:
                 "model": f"{hai_core.model_for('consilium_specialist')} + {hai_core.model_for('consilium_coordinator')}",
             },
         }
+        _mark_absence(full_payload)
         db.save_cbcr_payload(
             memory_id=memory_id,
             payload_json=json.dumps(full_payload, ensure_ascii=False),
@@ -807,10 +812,30 @@ def _save_consilium_hypothesis(hyp: dict) -> int | None:
     return memory_id
 
 
-def _notify_consilium_hypothesis(memory_id: int, hyp: dict):
+def _mark_absence(payload: dict) -> list:
+    """Судья отсутствия по тексту гипотезы консилиума — тот же, что у CBCR (cbcr_hypothesis._absence_hits).
+    28.12 (BERR-261228-1): гипотеза сказала «анализ давно не измерялся» при свежих строках — путь
+    консилиума сохранял текст без судьи, ложь поймал только ночной датчик (FAIL). Найдено — пометка
+    absence_claims_blocked: уведомление не уходит, датчик считает гипотезу задержанной (WARN), а не ложью."""
+    import cbcr_hypothesis
+    hits = cbcr_hypothesis._absence_hits(payload)
+    if hits:
+        payload["absence_claims_blocked"] = [{"test": h["test"], "last_date": h["last_date"]} for h in hits]
+        log.warning("консилиум: гипотеза утверждает отсутствие против канона — уведомление заблокировано: %s",
+                    "; ".join(f"{h['test']} ({h['last_date']})" for h in hits))
+    return hits
+
+
+def notify_consilium_hypothesis(memory_id: int, hyp: dict):
     """Telegram уведомление со structured patient_view + peer-attribution."""
     import hai_hypotheses as hh
     import i18n
+    # Судится в момент отправки, а не только при сохранении: черновик между ними правит hypothesis_factors
+    # (ответы входят в текст), а гипотезы, сохранённые до 28.12, пометки не несут. Политика та же, что у
+    # hai_hypotheses.notify_patient_view: ложь об отсутствии не уведомлять.
+    if (hyp or {}).get("absence_claims_blocked") or _mark_absence(dict(hyp or {})):
+        log.warning("гипотеза #%s не отправлена: утверждение об отсутствии против канона", memory_id)
+        return
     lang = i18n.lang_of()
     pv = hyp.get("patient_view") or {}
     consensus = hyp.get("consensus") or {}
@@ -855,11 +880,13 @@ def _incomplete(e) -> list[int]:
     """Месячный консилиум идёт из launchd/cron: исключение осталось бы в лог-файле. Неполного
     итога нет (решение владельца 04.10) — сбой в инженерную очередь, гипотез месяца нет."""
     import notify
+    api_spend_log.run_failed("specialists_missing")
     notify.fault(f"monthly_consilium: {e.label}: {', '.join(e.missing)} / {e.total}", person_key=None,
                  detail=[f"{name}:{e.reasons.get(name, 'unanswered')}" for name in e.missing])
     return []
 
 
+@api_spend_log.run("monthly_consilium")
 def run(period_days: int = 30) -> list[int]:
     """Запуск monthly consilium. Возвращает список memory_id сохранённых гипотез."""
     end_date = get_today() - timedelta(days=1)
@@ -903,10 +930,7 @@ def run(period_days: int = 30) -> list[int]:
                 log.info(f"  ⊘ dedup skip: {hyp.get('theme', '')[:60]}")
                 continue
             saved_ids.append(mid)
-            try:
-                _notify_consilium_hypothesis(mid, hyp)
-            except Exception as e:
-                log.warning(f"notify failed for {mid}: {e}")
+            # Уведомление шлёт hypothesis_factors, когда черновик станет гипотезой.
             log.info(f"  ✓ saved hypothesis #{mid}: {hyp.get('theme', '')[:60]}")
         except Exception as e:
             log.error(f"  save failed: {e}")

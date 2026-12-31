@@ -700,6 +700,22 @@ def test_красный_прогон_не_сливает_и_не_деплоит(
     assert tree.exists(), "дерево нити убрано — чинить красный негде"
 
 
+def test_обрыв_связи_не_красный_и_причиной_не_открывается(песочница):
+    """Код 75 прогона — вердикта нет: своё сообщение и код 17, слияния нет даже с принятым красным."""
+    repo, home, журнал = песочница
+    _start(repo, home, "link")
+    tree = home / ".worktrees" / РЕПО / "link"
+    _коммит_в_нити(tree, home, "моё.txt", "работа\n")
+    main_до = _git(repo, "rev-parse", "main", home=home).stdout.strip()
+
+    вывод = _finish(repo, home, "link", STAND_RUN_RC="75", THREAD_FINISH_ACCEPT_RED="чужой красный")
+    assert вывод.returncode == 17, вывод.stderr
+    assert "связь со Studio потеряна" in вывод.stderr and "красный" not in вывод.stderr
+    assert "deploy" not in _звали(журнал)
+    assert _git(repo, "rev-parse", "main", home=home).stdout.strip() == main_до
+    assert tree.exists()
+
+
 def test_названная_причина_открывает_красный_и_уезжает_в_историю(песочница):
     """Обход есть, но он оставляет КВИТАНЦИЮ, а не живёт в памяти закрывавшего.
 

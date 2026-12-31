@@ -151,6 +151,22 @@ def test_duplicate_frame_not_resubmitted(wired):
     assert "уже получал" in u2.message.replies[-1]
 
 
+def test_resent_frame_after_refusal_is_retried(wired, monkeypatch, tmp_path):
+    """Кадр, отвергнутый как «не бланк», прислан снова: это «попробуй ещё», а не дубль.
+    Раньше фото отвечало «второй раз не отдаю», хотя файл-документ брался заново."""
+    import lab_intake_watcher as w
+    (tmp_path / "data").mkdir()
+    monkeypatch.setattr(w.health_db, "DB_PATH", str(tmp_path / "data" / "health.db"))
+    _run(_Update(), "on", wired)
+    name = next(p.name for p in (tmp_path / "incoming").glob("*.*") if p.suffix in w.DOC_EXTS)
+    w._save_state({"watermark": 1.0, "notlab": [name]})
+    u = _Update()
+    assert _run(u, "on", wired) is True
+    assert "беру ещё раз" in u.message.replies[-1]
+    st = w._load_state()
+    assert st["notlab"] == [] and st["forced"] == [name]
+
+
 def test_unknown_mode_is_off(wired):
     assert _run(_Update(), "включено", wired) is False
     assert wired["intake"] == []

@@ -63,7 +63,8 @@ def test_routes_transient_devfix_owner(env):
                  # Третий и четвёртый источники (нити без движения; упорно красные тесты) в
                  # сводке ЕСТЬ и при пустом входе: нули отличают «производитель отработал
                  # вхолостую» от «его не позвали».
-                 "stalled_seen": 0, "stalled_new": 0, "stalled_mailed": None, "stalled_retired": 0,
+                 "stalled_seen": 0, "stalled_new": 0, "stalled_waiting": 0,
+                 "stalled_mailed": None, "stalled_retired": 0, "producer_failures": {},
                  "red_parked": 0, "red_retired": 0,
                  # пятый — отчёты /bug (нить bug-report); приёмника в тесте нет — нули
                  "bug_reports": 0, "bug_report_cards": 0, "bug_report_closed": 0}
@@ -93,3 +94,58 @@ def test_missing_integrity_is_empty(tmp_path, monkeypatch):
         assert nc.run()["seen"] == 0
     finally:
         clear_test_clock()
+
+
+# ── Производитель, падающий ночь за ночью, сам становится находкой (C-229) ─────
+
+DOWN_CARD = "producer-down:застрявшие нити"
+
+
+def _night(day, monkeypatch, error=None):
+    set_test_clock(f"{day}T08:00")
+
+    def producer(today):
+        if error:
+            raise error
+        return {"stalled_seen": 0}
+    monkeypatch.setattr(nc, "_stalled_threads", producer)
+    return nc.run()
+
+
+def test_producer_down_two_nights_becomes_a_card(env, monkeypatch):
+    """90 ночей FileNotFoundError 'git' были строкой журнала. Вторая ночь подряд — карточка."""
+    err = FileNotFoundError(2, "нет git")
+    first = _night("2026-08-02", monkeypatch, err)
+    assert first["producer_failures"]["застрявшие нити"]["nights"] == 1
+    assert pd.get(DOWN_CARD) is None, "одна ночь — ещё не находка"
+    second = _night("2026-08-03", monkeypatch, err)
+    card = pd.get(DOWN_CARD)
+    assert card["status"] == "open" and card["kind"] == "dev_fix"
+    assert "FileNotFoundError" in card["summary"] and "2026-08-02" in card["summary"]
+    assert second["producer_failures"]["застрявшие нити"]["nights"] == 2
+
+
+def test_second_pass_the_same_day_is_not_a_second_night(env, monkeypatch):
+    for _ in range(3):
+        _night("2026-08-02", monkeypatch, RuntimeError("x"))
+    assert pd.get(DOWN_CARD) is None
+
+
+def test_recovered_producer_retires_its_card_and_resets_the_count(env, monkeypatch):
+    _night("2026-08-02", monkeypatch, RuntimeError("x"))
+    _night("2026-08-03", monkeypatch, RuntimeError("x"))
+    healthy = _night("2026-08-04", monkeypatch)
+    assert healthy["producer_failures"] == {}
+    assert pd.get(DOWN_CARD)["status"] == "resolved" and pd.get(DOWN_CARD)["decided_by"] == "not_on_desk"
+    _night("2026-08-05", monkeypatch, RuntimeError("x"))
+    assert pd.get(DOWN_CARD)["status"] == "resolved", "счёт начинается заново"
+
+
+def test_lost_desk_memory_keeps_the_count(env, monkeypatch):
+    """Ранний выход цикла тоже пишет квитанцию — она не должна обнулять счёт ночей."""
+    _night("2026-08-02", monkeypatch, RuntimeError("x"))
+    with monkeypatch.context() as m:
+        m.setattr(pd, "memory_lost", lambda: (0, 5))
+        _night("2026-08-03", m, RuntimeError("x"))
+    _night("2026-08-04", monkeypatch, RuntimeError("x"))
+    assert pd.get(DOWN_CARD)["status"] == "open"

@@ -2523,7 +2523,11 @@ def init_db():
     _migrate_patient_profile_and_config()
     _migrate_agent_mail()
     _migrate_protocol_outcomes()    # assistant-loop 10.11: выполнение и прогноз протокола
+    _migrate_trip_snapshots()       # trips-snapshot 30.12: поездки владельца по снимку консьержа
+    _migrate_task_decision_misses() # task-decisions 30.12: строки решений, которые health не принял
+    _migrate_hypothesis_factors()   # hypo-factors 27.12: срок датчика черновиков гипотез
     _migrate_protocol_fit()         # protocol-fit 11.11: «впишется ли» у ассистента до карточки
+    _migrate_goals()                # sleep-goals 30.12: цели, пробы и их сообщения
     _migrate_hypothesis_predictions()   # hypothesis-predictions 11.11: прогноз гипотезы судит код
     _migrate_consultation_sessions()
     _migrate_visual_intake()        # symptom-intake WP0: visual_case/photo/domains (domain-agnostic)
@@ -3935,6 +3939,40 @@ def _owner_assistant() -> str:
         return ""
 
 
+def _migrate_task_decision_misses():
+    """Строки «задача #N: …» из писем ассистента, которые health не принял (task_route, 30.12).
+    Дом датчика check_task_decision_misses и защита от второго ответа на то же письмо."""
+    with get_conn() as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS task_decision_misses (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id TEXT NOT NULL,
+            peer       TEXT NOT NULL,
+            task_id    INTEGER NOT NULL,
+            reason     TEXT NOT NULL,
+            line       TEXT NOT NULL,
+            at         TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE(message_id, task_id));
+        """)
+
+
+def _migrate_trip_snapshots():
+    """Снимки поездок владельца от его агента (trips_snapshot, 30.12): действует самый поздний,
+    календарь — только пока снимков нет. Хранятся лишь поездки владельца (is_owner=false отброшены)."""
+    with get_conn() as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS trip_snapshots (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id   TEXT NOT NULL UNIQUE,
+            peer         TEXT NOT NULL,
+            generated_at TEXT NOT NULL,
+            trips_json   TEXT NOT NULL CHECK(json_valid(trips_json) AND json_type(trips_json) = 'array'),
+            received_at  TEXT NOT NULL DEFAULT (datetime('now')));
+        INSERT OR IGNORE INTO system_config(key,value_text,category,source)
+            VALUES ('trips.snapshot_senders','','agent_mail','trips-snapshot_2026-12-30');
+        """)
+
+
 def _migrate_protocol_outcomes():
     """Дом «что стало с протоколом» (protocol_outcomes, нить assistant-loop 10.11).
     Выполнение — только пересказ ассистента (CHECK source); прогноз — один на протокол."""
@@ -4063,6 +4101,79 @@ def _migrate_protocol_fit():
         for key, value in (("protocols.fit_wait_hours", 4), ("protocols.fit_delivery_slack_hours", 1)):
             conn.execute("INSERT OR IGNORE INTO system_config(key,value_num,category,source) "
                          "VALUES (?,?,'protocols','protocol-fit_2026-11-11')", (key, value))
+
+
+def _migrate_goals():
+    """Цели и пробы (goal_trials, нить sleep-goals 30.12). Одна открытая проба на цель — индексом;
+    сообщение о событии одно — UNIQUE. goals.enabled не заводится: функция включается владельцем."""
+    with get_conn() as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS goals (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            wish         TEXT NOT NULL,
+            status       TEXT NOT NULL CHECK(status IN ('new','proposed','active','paused','reached','closed')),
+            metric       TEXT,
+            sign         INTEGER CHECK(sign IN (-1,1)),
+            target       REAL,
+            proposal     TEXT,
+            model_input  TEXT,
+            comment      TEXT,
+            fails        INTEGER NOT NULL DEFAULT 0,
+            next_try_at  TEXT,
+            resumed_at   TEXT,
+            created_at   TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS goal_trials (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            goal_id      INTEGER NOT NULL REFERENCES goals(id),
+            status       TEXT NOT NULL CHECK(status IN ('proposed','doctor','running','returning','answering',
+                                                        'done','declined','stopped','stalled')),
+            proposal     TEXT NOT NULL,
+            model_input  TEXT,
+            nights       INTEGER NOT NULL CHECK(nights > 0),
+            lag_nights   INTEGER NOT NULL CHECK(lag_nights >= 0),
+            with_return  INTEGER NOT NULL,
+            needs_doctor INTEGER NOT NULL,
+            protocol_id  INTEGER REFERENCES protocols(id),
+            started_on   TEXT,
+            phase_from   TEXT,
+            threshold    REAL,
+            before_from  TEXT,
+            before_to    TEXT,
+            before_mean  REAL,
+            during_mean  REAL,
+            after_mean   REAL,
+            compliance   TEXT CHECK(compliance IN ('most','half','rarely')),
+            verdict      TEXT CHECK(verdict IN ('helped','no','worse','unclear')),
+            kept         INTEGER NOT NULL DEFAULT 0,
+            comment      TEXT,
+            created_at   TEXT NOT NULL,
+            ended_at     TEXT);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_goal_trials_open ON goal_trials(goal_id)
+            WHERE status IN ('proposed','doctor','running','returning','answering');
+        CREATE TABLE IF NOT EXISTS goal_messages (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            goal_id      INTEGER NOT NULL REFERENCES goals(id),
+            trial_id     INTEGER NOT NULL DEFAULT 0,
+            kind         TEXT NOT NULL,
+            created_at   TEXT NOT NULL,
+            sent_at      TEXT,
+            UNIQUE(goal_id, trial_id, kind));
+        """)
+        # min_nights: на 10 ночах правило с возвратом ложно говорит «помогло» в ~4% при 25 мин (замер 30.12),
+        # короче не мерили. max_false_share — доля ложных «помогло», из которой считается порог каждой пробы.
+        for key, value in (("history_days", 1095), ("recent_days", 90), ("settle_nights", 3), ("min_nights", 10), ("min_windows", 100),
+                           ("max_false_share", 0.05), ("max_declines", 3), ("answer_wait_days", 3),
+                           ("stall_days", 14), ("worse_min_nights", 7), ("keep_review_days", 90),
+                           ("retry_hours", 24), ("stuck_hours", 24)):
+            conn.execute("INSERT OR IGNORE INTO system_config(key,value_num,category,source) "
+                         "VALUES (?,?,'goals','sleep-goals_2026-12-30')", (f"goals.{key}", value))
+
+
+def _migrate_hypothesis_factors():
+    """Срок датчика застрявших черновиков: джоб ходит раз в 5 минут, после сбоя судьи — раз в час."""
+    with get_conn() as conn:
+        conn.execute("INSERT OR IGNORE INTO system_config(key,value_num,category,source) VALUES "
+                     "('hypotheses.draft_stuck_hours',6,'hypotheses','hypo-factors_2026-12-27')")
 
 
 def _migrate_agent_mail():
@@ -4916,7 +5027,7 @@ from consultations_db import (  # noqa: E402
 # ── Поток C (2026-06-27): домен tasks → tasks_db.py ──
 from tasks_db import (  # noqa: E402
     guard_coverage, lab_task_pairs, save_task, resolve_task, get_open_tasks, get_overdue_tasks, mark_task_sent,
-    get_unsent_assessment_tasks, get_unsent_tasks, get_task_by_tg_message,
+    get_unsent_assessment_tasks, get_unsent_tasks, get_task_by_tg_message, reopen_question,
     wake_snoozed_assessment_tasks,
     get_questions_needing_delivery, get_open_questions, get_tasks_known_to_person,
     record_duplicate_skip, get_unanswered_bot_tasks, mark_followup_sent, get_task,
@@ -4945,7 +5056,7 @@ from genome_db import (  # noqa: E402
 
 # ── Поток C (2026-06-27): домен labs → labs_db.py ──
 from labs_db import (  # noqa: E402
-    get_recent_labs, tenant_lab_schedule, lab_due, schedule_origin, latest_result_by_specimen, canon_window_note, declared_boundary, get_lab_series, get_modal_reference, compute_bank_refs, get_lab_refs_meta, get_lab_trend, get_lab_trend_by_component, trend_members, get_labs_by_date, get_lab_history, get_lab_refs, get_effective_lab_schedule, build_lab_history_context, build_specialized_context, build_codraw_context, draw_key, upsert_monitoring_rule, get_lab_format_by_name, get_lab_format_by_id, get_confirmed_aliases, get_confirmed_aliases_all, confirmed_alias_conflicts, confirmed_alias_targets, domain_verdicts, domain_home, analyte_norm_verdicts, set_analyte_norm_verdict, get_all_canonical_names, get_all_lab_dates, effective_freshness, result_text,
+    get_recent_labs, tenant_lab_schedule, lab_due, schedule_origin, latest_result_by_specimen, canon_window_note, declared_boundary, get_lab_series, get_modal_reference, compute_bank_refs, get_lab_refs_meta, get_lab_trend, get_lab_trend_by_component, trend_members, get_labs_by_date, get_lab_history, get_lab_refs, get_effective_lab_schedule, build_lab_history_context, build_specialized_context, build_codraw_context, draw_key, upsert_monitoring_rule, get_lab_format_by_name, get_lab_format_by_id, get_confirmed_aliases, get_confirmed_aliases_all, confirmed_alias_conflicts, confirmed_alias_targets, domain_verdicts, domain_home, analyte_norm_verdicts, set_analyte_norm_verdict, get_all_canonical_names, get_all_lab_dates, effective_freshness, result_text, result_parts,
     unrepeated_draw, build_unrepeated_draw_context,
     draw_summaries, flag_direction,
 )

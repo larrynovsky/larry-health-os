@@ -234,6 +234,11 @@ def test_override_владельца_имя_машины_слой_только_�
         (repo / "private" / n).write_text("x")
     out = install.render_owner_override("/Users/o", repo, "host-a.local", "Europe/Berlin")
     assert yaml.safe_load(out["infra.yaml"]) == {"primary_host": "host-a.local"}
+    # Адрес дашборда для ссылок в сообщениях едет в контейнер; порты от него не меняются (27.12).
+    with_host = install.render_owner_override("/Users/o", repo, "host-a.local", "Europe/Berlin",
+                                              studio_host="192.0.2.7")
+    assert yaml.safe_load(with_host["infra.yaml"]) == {"primary_host": "host-a.local", "studio_host": "192.0.2.7"}
+    assert with_host["compose.override.yaml"] == out["compose.override.yaml"]
     svc = yaml.safe_load(out["compose.override.yaml"])["services"]
     base = yaml.safe_load(install.render_docker("Europe/Berlin")["compose.yaml"])["services"]
     assert set(base) <= set(svc) and "caldav" in svc                 # ни одна служба не без настроек

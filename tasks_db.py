@@ -285,16 +285,30 @@ def record_duplicate_skip(source: str, type_: str, content: str, source_date: st
 
 
 def get_task_by_tg_message(tg_message_id: int) -> dict | None:
-    """Открытая задача, к сообщению которой прилетел реплай.
+    """Открытая задача, к сообщению которой прилетел реплай, либо снятый или отложенный вопрос.
+
+    Снятый — потому что 30.12 два вопроса сняли, пока человек отвечал, и оба ответа ушли в чат
+    репликами ни о чём. На отвеченный вопрос реплай — уже разговор, а не ответ.
 
     Тот же образец, что pending_field_reviews.tg_message_id: привязка ответа к
     предмету — по квитанции доставки, а не по догадке о теме текста."""
     with _hdb.get_conn() as conn:
         row = conn.execute(
-            "SELECT * FROM tasks WHERE tg_message_id=? AND status='open'",
-            (tg_message_id,)
+            "SELECT * FROM tasks WHERE tg_message_id=? AND (status='open' OR (type='question' "
+            "AND status IN ('dismissed', 'snoozed') AND source NOT LIKE ?)) ORDER BY status='open' DESC, id DESC",
+            (tg_message_id, ASSISTANT_FACT_SOURCE + "%")
         ).fetchone()
     return dict(row) if row else None
+
+
+def reopen_question(task_id: int) -> bool:
+    """Вернуть снятый или отложенный вопрос в открытые, чтобы принять на него ответ. Подтверждения фактов ассистента
+    не возвращаются: там «нет» уже решение."""
+    with _hdb.get_conn() as conn:
+        return conn.execute(
+            "UPDATE tasks SET status='open', resolved_at=NULL, resolved_text=NULL WHERE id=? AND type='question' "
+            "AND status IN ('dismissed', 'snoozed') AND source NOT LIKE ?",
+            (task_id, ASSISTANT_FACT_SOURCE + "%")).rowcount > 0
 
 
 def get_unsent_assessment_tasks() -> list:

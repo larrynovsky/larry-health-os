@@ -97,6 +97,9 @@
 0d0c37aeedfa:
   ru: hai_context — контекст-блоки, tool execution, smart context.
   en: hai_context — context blocks, tool execution, smart context.
+0d9043c5a063:
+  ru: ответы модели не обрезаны по лимиту
+  en: Model responses are not truncated by the length limit.
 0da918ab66e8:
   ru: 'Чистая/тестируемая: какие ветки нитей старше grace_h НЕ доехали сюда.'
   en: 'Pure/testable: which thread branches older than grace_h have NOT arrived here.'
@@ -145,6 +148,9 @@
 11b215e4d0a1:
   ru: 'SX-1.8: list active alerts, опционально фильтр по source LIKE pattern.'
   en: 'SX-1.8: list active alerts, optionally filtered by source LIKE pattern.'
+12c365592573:
+  ru: черновики гипотез не застревают
+  en: draft hypotheses do not get stuck
 1315db626412:
   ru: копия работы нитей (не один экземпляр)
   en: thread work copy count (not single instance)
@@ -169,6 +175,9 @@
 14cba84a8bb0:
   ru: вид нормы вынесен (norm_kind ≠ unclassified)
   en: norm kind declared (norm_kind ≠ unclassified)
+14dfb76e7e92:
+  ru: Решения ассистента по делам, которые health не принял (task_route, решение владельца 30.12).
+  en: Assistant decisions on cases that health did not accept (task_route, owner decision 30.12).
 14e9a425c131:
   ru: Подтверждает гипотезу (status → confirmed), возвращает payload.
   en: Confirms the hypothesis (status → confirmed), returns payload.
@@ -226,6 +235,9 @@
 1a5a922d690c:
   ru: Открытые гипотезы с resolution_type=needs_specialist.
   en: Open hypotheses with resolution_type=needs_specialist.
+1ae883baede5:
+  ru: Решения ассистента по делам приняты
+  en: Assistant decisions on cases accepted
 1b2ceaeba7d5:
   ru: Возвращает CBCR-payload (parsed JSON) для memory.id или None.
   en: Returns the CBCR-payload (parsed JSON) for memory.id or None.
@@ -283,9 +295,6 @@
 21d4fed1e46b:
   ru: Карточка нового протокола придержана до ответа ассистента (protocol-fit). Если её не отправили
   en: New protocol card is held until the assistant responds (protocol-fit). If it was not sent
-22459443e103:
-  ru: Поездки с началом не позже сегодня+days, по дате начала.
-  en: Trips with start no later than today+days, ordered by start date.
 2251dc3bf10d:
   ru: Отказ гейта — событие с читателем, а не «строки просто нет».
   en: Gate failure is an event with a reader, not "the row is simply absent".
@@ -346,6 +355,9 @@
 277ba2679f63:
   ru: Краткий текст для инжекта в контекст GP. См. C-4 (P5-future).
   en: Short text for injection into GP context. See C-4 (P5-future).
+279d0bbd841e:
+  ru: '«Поездок нет» всегда со сроком: без него модель читала «нет в 30 днях» как «нет вообще»'
+  en: '"No trips" always with a time boundary: without it the model interpreted "none in 30 days" as "none ever".'
 27a7046e0a74:
   ru: Генерирует утренний отчёт через Claude Sonnet.
   en: Generates the morning report via Claude Sonnet.
@@ -466,6 +478,9 @@
 32a32c576fc8:
   ru: 'WARN: модель живой цепочки роли без замеренного поведения думания (15.10).'
   en: 'WARN: live role chain model with no measured thinking behavior (15.10).'
+332d0da23bc3:
+  ru: 'W5F-2: patient-friendly Telegram-уведомление о гипотезе.'
+  en: 'W5F-2: patient-friendly Telegram notification about a hypothesis.'
 33ed1de9f9fa:
   ru: Единая сборка входа модели → (system_prompt, messages). Инспектируема через
   en: Unified model input assembly → (system_prompt, messages). Inspectable via
@@ -520,6 +535,9 @@
 38f53baa416f:
   ru: Отмечает что результат доставлен в Telegram.
   en: Marks that the result has been delivered to Telegram.
+399cae6332bf:
+  ru: Строка канона → (результат, единица, норма) в ОДНОЙ шкале; нормы нет → "".
+  en: Canon line → (result, unit, norm) in ONE scale; no norm → "".
 39a0c0a970aa:
   ru: Форматированный блок событий для AI-контекста.
   en: Formatted event block for AI context.
@@ -580,9 +598,21 @@
 3ea76370fc06:
   ru: реестр производителей полон (context_gate_orphan)
   en: producer registry is complete (context_gate_orphan)
+3eb34eda8242:
+  ru: Сторож DevOps-агента жив
+  en: DevOps agent watchdog is alive
+3f1c6f5c116e:
+  ru: Вернуть снятый или отложенный вопрос в открытые, чтобы принять на него ответ. Подтверждения фактов ассистента
+  en: Move a dismissed or deferred question back to open in order to accept an answer for it. Assistant fact confirmations
 3fc5755139e9:
   ru: 'Принять ответ на задачу-вопрос: закрыть задачу и доставить ответ потребителям.'
   en: 'Accept an answer to a question-task: close the task and deliver the answer to consumers.'
+4059789faed3:
+  ru: 'Сохраняет гипотезу в memory. Придуманная машиной рождается черновиком: гипотезой её'
+  en: 'Saves a hypothesis to memory. Machine-generated hypothesis is born as a draft: as a hypothesis it'
+418d18c1e478:
+  ru: 'Пробы целей идут (goal_trials): сообщение ушло, предложение вышло, набранный отрезок закрыт.'
+  en: 'Goal trials are progressing (goal_trials): message sent, offer released, enrolled segment closed.'
 41a99c0fbdbb:
   ru: 'WARN: копия плиста в репозитории разошлась с живой, либо джоб без копии стало больше.'
   en: 'WARN: plist copy in repository has diverged from live, or jobs without a copy have increased.'
@@ -754,6 +784,9 @@
 4ffce620af75:
   ru: Детерминированные черты (Phase F) синхронизированы с последним импортом генома.
   en: Deterministic traits (Phase F) synchronized with the latest genome import.
+50104f98213c:
+  ru: Сторож DevOps-агента (devops_desk, хост) прошёл за последние два часа. Нет отметки — его здесь не ставили.
+  en: DevOps agent watchdog (devops_desk, host) has checked in within the last two hours. No mark — it was never registered here.
 5015389a3d7e:
   ru: минимум активных проблем в problem_list
   en: minimum active issues in problem_list
@@ -817,9 +850,15 @@
 549fe851a6f2:
   ru: GP monthly report не старше N дней
   en: GP monthly report is no older than N days
+54c20e275ae7:
+  ru: Поездки с началом не позже сегодня+days, по дате начала. Есть снимок — только он.
+  en: Trips starting no later than today+days, ordered by start date. If a snapshot exists — that one only.
 54db7f14c8da:
   ru: конституции не полые (effect_allele заполнен до генерации)
   en: constitutions are not hollow (effect_allele populated before generation)
+550f51f19c80:
+  ru: 'WARN: задача за неделю дважды и чаще получила ответ, обрезанный по лимиту длины (27.12).'
+  en: 'WARN: a task received a response truncated by the length limit twice or more within a week (27.12).'
 555c2e83a2d8:
   ru: Сохраняет Telegram message_id уведомления для reply-to-message ввода.
   en: Saves the Telegram message_id of the notification for reply-to-message input.
@@ -877,9 +916,6 @@
 5cbf9d0ee837:
   ru: свежесть lab_results
   en: freshness of lab_results
-5cfeab04723e:
-  ru: Открытая задача, к сообщению которой прилетел реплай.
-  en: Open task to whose message a reply arrived.
 5d3ccf68af15:
   ru: MDT-участие через Claude API.
   en: MDT participation via Claude API.
@@ -1258,6 +1294,9 @@
 805a9ff872ec:
   ru: теневой сторож задач не ослеп
   en: shadow task watcher has not gone blind
+80e0e4ee6842:
+  ru: пробы целей не застряли
+  en: goal trials are not stuck
 81b75ad19a3b:
   ru: История снимков короче календаря → её подчистили или файл пересоздали.
   en: Snapshot history is shorter than the calendar → it was trimmed or the file was recreated.
@@ -1321,6 +1360,9 @@
 8808c83312b1:
   ru: CBCR-методология в git (наличие+непустота)
   en: CBCR methodology in git (presence+non-emptiness)
+88118bc55863:
+  ru: Дата действующего снимка для текста; нет снимка — пусто.
+  en: Effective snapshot date for the text; no snapshot — empty.
 882fc37c5793:
   ru: Аннотирует конкретный список rsID (для ad-hoc запросов из /genome).
   en: Annotates a specific list of rsIDs (for ad-hoc requests from /genome).
@@ -1876,6 +1918,9 @@ bb7d53a66279:
 bc44b582ffd1:
   ru: 'repo_only (docker-install, этап 6): предмет проверки — РЕПОЗИТОРИЙ (git, хуки, приватная'
   en: 'repo_only (docker-install, stage 6): subject of check — REPOSITORY (git, hooks, private'
+bc607a412833:
+  ru: Открытая задача, к сообщению которой прилетел реплай, либо снятый или отложенный вопрос.
+  en: An open task whose message received a reply, or a dismissed or deferred question.
 bc8f61698cf4:
   ru: profile_db.py — доменный модуль profile. Вынесен из health_db.py (Поток C, strangler-фасад).
   en: profile_db.py — domain module for profile. Extracted from health_db.py (Stream C, strangler façade).
@@ -2341,6 +2386,9 @@ ec11cc5ba7b9:
 ec3ffd82f226:
   ru: Находки «`r=0.X`, которого нет в ПРИНЯТОЙ вере»
   en: Findings '`r=0.X` not present in ACCEPTED belief'
+ec5bedc30b7e:
+  ru: Гипотеза-черновик ждёт только ответа человека (hypothesis_factors). Ничего не ждёт, а не начата
+  en: A draft hypothesis is waiting only for a human response (hypothesis_factors). Waits for nothing, and is not started.
 ec5da50e4100:
   ru: 'НИТЬ-СИРОТА: ветка жива, а в реестре нитей её нет — её не видит ни одна сессия.'
   en: 'ORPHAN THREAD: branch is alive but absent from the thread registry — no session can see it.'
@@ -2470,9 +2518,6 @@ fadacf6893ce:
 fb2a22b5a221:
   ru: Сон за ночь пришёл, а градусов температуры нет (решение владельца 12.11, нить temp-guards).
   en: Sleep for the night has arrived but temperature degrees have not (owner decision 12.11, thread temp-guards).
-fb918e43d69d:
-  ru: Сохраняет гипотезу в memory (category='hypothesis').
-  en: Saves a hypothesis to memory (category='hypothesis').
 fba1f597e580:
   ru: Детектирует пары метрик с резко изменившейся корреляцией.
   en: Detects metric pairs with sharply changed correlation.

@@ -89,7 +89,17 @@ def engineering_queue_line(gates, today):
     старшей, и слова, которыми отдать её сессии. Сторожа возраста нет: за жизнь стола
     (08.08–23.09) карточек dev_fix было четыре, и строки в дайджесте для такого потока
     хватает. Станет очередь расти — строка это покажет числом, тогда и строить."""
+    import devops_desk
+    import notify
     dev = [g for g in gates if g.get("kind") == ENGINEERING_KIND]
+    desk = notify.desk_status()
+    if desk and desk.get("ok") is True and notify.desk_silence_hours() is None:
+        # С 27.12 очередь ведёт DevOps-агент; его счёт — из отметки стола, а медицинские
+        # карточки очереди (devops_desk.json::owner_cards) ему не уходят: о них — отдельно, владельцу.
+        line = i18n.t("owner.weekly.desk", agent=desk["agent"], count=desk["open"], closed=desk["closed_week"],
+                      age=i18n.t("owner.weekly.queue_age", days=_plural_days(desk["oldest_days"])) if desk["open"] else "")
+        mine = sum(devops_desk.owner_decides(str(g.get("id") or "")) for g in dev)
+        return line + (" " + i18n.t("owner.weekly.desk_owner", count=mine) if mine else "")
     if not dev:
         return None
     ages = [a for a in (_age_days(g.get("created"), today) for g in dev)
@@ -226,6 +236,26 @@ def _write_receipt(now: datetime, rang: bool, via: Optional[str], open_count: in
         ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _desk_silence_alert(now: datetime) -> Optional[str]:
+    """Сторож DevOps-агента (devops_desk, хост) замолчал — владельцу, раз в день и прямо: кто смотрит за сторожем.
+
+    Технические сообщения тем временем сами идут прежним путём (notify.technical), а вот карточки
+    инженерной очереди без сторожа не видит никто."""
+    import notify
+    hours = notify.desk_silence_hours()
+    if hours is None or not WINDOW_START <= now.hour <= WINDOW_END:
+        return None
+    mark = notify.faults_journal().parent / "devops_desk_silence_told"
+    if mark.exists() and mark.read_text(encoding="utf-8").strip() == now.date().isoformat():
+        return None
+    # Возраст нечитаемой отметки бесконечен — числа тогда нет.
+    via = notify.notify_operator(i18n.t("owner.desk.silent", hours=int(hours)) if hours < 1e6
+                                 else i18n.t("owner.desk.silent_unknown"))
+    if via in ("telegram", "fallback"):
+        mark.write_text(now.date().isoformat(), encoding="utf-8")
+    return via
+
+
 def run(now: Optional[datetime] = None) -> dict:
     """Один проход колокола. now инъектируется (Дом А: окно тестируемо кодом).
 
@@ -234,6 +264,7 @@ def run(now: Optional[datetime] = None) -> dict:
     различить, §14). Возвращает квитанцию."""
     now = now or get_now(HOME_TZ)
     import notify
+    _desk_silence_alert(now)
     # Checked 2026-11-08: all KINDS require a repair session, with no bot resolution.
     # Gate delivery only: retain the desk and its decisions for the repairer.
     repair_available = notify.repair_provisioned()
@@ -252,7 +283,7 @@ def run(now: Optional[datetime] = None) -> dict:
         # Стол забыл карточки (нить desk-guard, 30.09): список со стола был бы ложью —
         # решённое читалось бы как новое. Одна строка вместо списка, раз в день; гейтов
         # может не быть вовсе (пустой стол после переезда) — звоним всё равно.
-        via = notify.notify_operator(_memory_lost_text(*lost))
+        via = notify.technical("desk_memory_lost", _memory_lost_text(*lost), owner_too=True)
         _write_receipt(now, True, via, len(gates))
         return {"ran_at": now.isoformat(), "rang": True, "via": via,
                 "open_count": len(gates), "desk_memory_lost": list(lost)}

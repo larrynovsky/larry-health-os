@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/README.md sha256:b07a7aa2fc31 -->
+<!-- translation-of: docs/how-to/README.md sha256:6833933c2b74 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](README.md)
@@ -35,6 +35,7 @@ not cover Git, tests, or editing code — those require a clone; see the fourth 
 No terminal needed.
 
 - [Reply to a system question](answer_a_question.md)
+- [Set a goal and run a trial](set_goal.md)
 - [Redo onboarding or correct an answer](redo_onboarding.md)
 - [Send the bot a large file](send_large_file.md)
 - [Add lab results](add_labs.md)
@@ -91,7 +92,7 @@ from the image need them.
 A clone is required: `git clone https://github.com/larrynovsky/larry-health-os.git`. All
 remaining guides are here: [Git](git_workflow.md), [tests](run_tests.md),
 [failed nightly run](handle_test_failure.md), [second machine](two_machine_setup.md),
-[worktree for a thread](thread_worktree.md), [a commit to main is blocked — night repairs](night_repair_respond.md), [dashboard](extend_dashboard.md),
+[worktree for a thread](thread_worktree.md), [a commit to main is blocked — night repairs](night_repair_respond.md), [technical messages with the DevOps agent](devops_desk.md), [dashboard](extend_dashboard.md),
 [domains](add_domain.md), [questionnaires](add_instrument.md), [dependencies](dependency_updates.md),
 [documentation](update_docs.md), [image release](release.md),
 [public mirror](publish_mirror.md).

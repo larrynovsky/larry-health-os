@@ -1,4 +1,4 @@
-"""Wave 5F-2: tests для _notify_patient_view формата."""
+"""Wave 5F-2: tests для notify_patient_view формата."""
 from __future__ import annotations
 from pathlib import Path
 import sys
@@ -27,7 +27,7 @@ def test_notify_uses_patient_view_when_complete(monkeypatch):
             "consult_when": "Выдуманное условие обращения к врачу.",
         },
     }
-    hh._notify_patient_view(memory_id=42, cbcr_dict=cbcr, trigger_label="drift")
+    hh.notify_patient_view(memory_id=42, cbcr_dict=cbcr, trigger_label="drift")
     t = captured["text"]
     # patient_view используется, не one_line_statement
     assert "Invented technical fallback" not in t
@@ -49,7 +49,7 @@ def test_notify_fallback_when_no_patient_view(monkeypatch):
     monkeypatch.setattr(hh, "_notify_specialist", lambda t, **kw: captured.update(text=t, **kw))
 
     cbcr = {"one_line_statement": "Some long technical sentence without patient_view"}
-    hh._notify_patient_view(memory_id=99, cbcr_dict=cbcr, trigger_label="drift")
+    hh.notify_patient_view(memory_id=99, cbcr_dict=cbcr, trigger_label="drift")
     t = captured["text"]
     assert "Some long technical sentence" in t
     assert "/hyp" not in t
@@ -68,7 +68,7 @@ def test_notify_fallback_when_partial_patient_view(monkeypatch):
             # consult_when missing
         },
     }
-    hh._notify_patient_view(memory_id=1, cbcr_dict=cbcr, trigger_label="drift")
+    hh.notify_patient_view(memory_id=1, cbcr_dict=cbcr, trigger_label="drift")
     assert "fallback statement" in captured["text"]
 
 
@@ -108,7 +108,7 @@ def test_notify_internal_trigger_is_not_in_message(monkeypatch):
     cbcr = {"one_line_statement": "x", "patient_view": {
         "noticed": "a", "might_mean": "b", "do_now": "c", "consult_when": "d",
     }}
-    hh._notify_patient_view(memory_id=7, cbcr_dict=cbcr,
+    hh.notify_patient_view(memory_id=7, cbcr_dict=cbcr,
                             trigger_label="specialist_review:cardiology")
     assert "specialist_review:cardiology" not in captured["text"]
 

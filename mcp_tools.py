@@ -196,6 +196,10 @@ def _tool_lab_results(args: dict) -> str:
             (tr.get("issues") or ["unmapped"])[0], "сведение веществ не построено")
     # Запасной путь — по точному названию, с пометкой: помощник должен знать, что ряд может быть неполным.
     rows = [r for r in labs_db.get_lab_series(name, n_days=days)]
+    if not rows:
+        # Ряд — только числа. Результат словом («отрицательно») — тоже результат, а не «нет данных».
+        rows = [{**r, "value": labs_db.result_text(r)} for r in reversed(labs_db.get_lab_history(days=days))
+                if r["test_name"] == name and r.get("value") is None and r.get("value_text")]
     note = labs_db.declared_boundary(days, analyte_names=[name])
     if not rows:
         return _lab_none(f"по анализу «{name}» за {days} дней результатов нет (точные имена — lab_tests)",

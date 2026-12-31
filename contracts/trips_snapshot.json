@@ -1,0 +1,42 @@
+{
+  "module": "trips_snapshot",
+  "public": [
+    "senders",
+    "is_snapshot_letter",
+    "parse_trips_letter",
+    "record_snapshot_letter",
+    "current",
+    "reply_text"
+  ],
+  "depends_on": [
+    {
+      "module": "health_db",
+      "uses": [
+        "get_conn"
+      ],
+      "why": "таблица trip_snapshots (миграция _migrate_trip_snapshots, CHECK json_valid)"
+    },
+    {
+      "module": "config_db",
+      "uses": [
+        "get_config"
+      ],
+      "why": "кто вправе присылать снимок — trips.snapshot_senders, данные тенанта",
+      "legacy": "контракта config_db ещё нет; используется только get_config — стабилен с 2026-06"
+    }
+  ],
+  "disposability": {
+    "verdict": "disposable",
+    "items": {
+      "D1": "один домен: принять и проверить снимок поездок владельца, хранить, отдать действующий. Перевод в события календаря — calendar_client, приём письма и ответ — jobs/scheduled",
+      "D2": "шесть публичных функций: узнать письмо, разобрать, записать, отдать действующий снимок, текст ответа, список отправителей; константа темы SUBJECT; служебное — _when, _str, _utc",
+      "D3": "только get_conn и get_config",
+      "D4": "~160 строк",
+      "D5": "tests/unit/test_trips_snapshot.py — 14 тестов; 6 мутаций модуля и проводки краснят (снимок проигнорирован, чужая строка сохранена, нет continue в джобе, нет проверки отправителя, календарный рейс в списке, горизонт календаря в шапке при снимке)",
+      "D6": "общий инвариант — схема health-trips-v1 в шапке модуля и в docs/how-to/agent_mail.md; действующий снимок = самый поздний generated_at, календарь только при пустой таблице"
+    },
+    "rationale": "Модуль переписывается с нуля по схеме из шапки и тестам: хранение — одна таблица из миграции, отправители — system_config.",
+    "date": "2026-12-30",
+    "oracle": "tests/unit/test_trips_snapshot.py"
+  }
+}

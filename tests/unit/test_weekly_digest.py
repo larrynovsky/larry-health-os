@@ -332,3 +332,42 @@ def test_quiet_week_writes_empty_file_and_nothing_is_sent(tmp_path, monkeypatch)
     assert res["empty"] is True and saved["empty"] is True and saved["text"] is None
     sunday = datetime(2026, 12, 20, 12, 0)
     assert wd.due(sunday, saved, {}, None) == "done"
+
+
+# ── Даты нитей там, где git нет: контейнер владельца (30.12, C-229) ────────────
+
+def _no_git(tmp_path, monkeypatch, manifest):
+    """Контейнер: программы git нет вовсе, рядом с кодом — манифест выкатки."""
+    import git_facts
+
+    def gone(*a, **k):
+        raise FileNotFoundError(2, "No such file or directory", "git")
+    monkeypatch.setattr(wd.subprocess, "run", gone)
+    path = tmp_path / ".git_facts.json"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(git_facts, "MANIFEST", path)
+
+
+def test_thread_dates_come_from_the_manifest_without_git(tmp_path, monkeypatch):
+    from datetime import date
+    _no_git(tmp_path, monkeypatch, {"head_sha": "abc", "files": ["a.py"], "thread_dates": {
+        "fresh": "2026-12-28", "stalled": "2026-11-01", "ancient": "2026-01-01"}})
+    assert wd.thread_last_activity(date(2026, 12, 30)) == {
+        "fresh": date(2026, 12, 28), "stalled": date(2026, 11, 1)}
+
+
+@pytest.mark.parametrize("manifest", [{"head_sha": "abc", "files": ["a.py"]},
+                                      {"head_sha": "abc", "files": ["a.py"], "thread_dates": {}}])
+def test_no_source_of_thread_dates_is_a_refusal_not_silence(tmp_path, monkeypatch, manifest):
+    """Пустой словарь читался бы как «никто не застрял» — ровно та тишина, что длилась 90 ночей."""
+    from datetime import date
+    _no_git(tmp_path, monkeypatch, manifest)
+    with pytest.raises(RuntimeError, match="взять неоткуда"):
+        wd.thread_last_activity(date(2026, 12, 30))
+
+
+def test_this_tree_can_name_thread_dates():
+    """Живая проверка места запуска: на хосте отвечает git, в песочнице и в образе — манифест.
+    Ночной прогон идёт в контейнере, поэтому выкатка без дат краснеет здесь."""
+    from datetime import date
+    assert wd.thread_last_activity(date.today())

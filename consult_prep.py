@@ -81,17 +81,17 @@ def _build_labs_block(since_date: str, *, errors: list | None = None) -> str:
         relevant = [l for l in labs if l.get("date", "") >= since_date]
         if not relevant:
             return "Новых анализов с прошлого визита нет."
+        import labs_db as _ldb
         lines = ["АНАЛИЗЫ (новые с прошлого визита):"]
         for l in sorted(relevant, key=lambda x: x.get("date", "")):
             status_flag = " ⚠️" if l.get("status") in ("high", "low", "critical") else ""
             lines.append(
                 f"  {_fmt_date(l['date'])} | {l['test_name']}: "
-                f"{l['value']} {l.get('unit','')} "
+                f"{_ldb.result_text(l)} {l.get('unit','')} "
                 f"[{l.get('ref_low','')}-{l.get('ref_high','')}]{status_flag}"
             )
         # Блок — дельта с прошлого визита внутри окна в 365 дней: два фильтра, и до
         # 21.09 ни один не объявлялся (context_declares_its_boundary). Дом текста один.
-        import labs_db as _ldb
         note = _ldb.declared_boundary(365, unjudged=True, shown_tests=[l["test_name"] for l in relevant])
         return "\n".join(lines) + ("\n" + note if note else "")
     except Exception as e:
@@ -111,17 +111,15 @@ def _build_labs_for_hyp(n_days: int = 180, *, errors: list | None = None) -> str
         labs = db.get_recent_labs(n_days=n_days)
         if not labs:
             return f"Анализов за последние {n_days} дней нет."
+        import labs_db as _ldb
         lines = [f"ЛАБОРАТОРНЫЕ ДАННЫЕ (последние {n_days} дней, из БД):"]
         for l in sorted(labs, key=lambda x: x.get("date", "")):
-            ref = ""
-            if l.get("ref_low") is not None and l.get("ref_high") is not None:
-                ref = f"[норма {l['ref_low']}–{l['ref_high']}]"
+            shown, unit, ref = _ldb.result_parts(l)
             flag = " ⚠️" if l.get("status") in ("high", "low", "critical", "flagged") else ""
             lines.append(
                 f"  {_fmt_date(l['date'])}  {l['test_name']:25} "
-                f"{str(l.get('value','—')):>10} {(l.get('unit') or ''):10} {ref}{flag}"
+                f"{shown:>10} {unit:10} {f'[{ref}]' if ref else ''}{flag}"
             )
-        import labs_db as _ldb
         note = _ldb.declared_boundary(n_days, unjudged=True)
         return "\n".join(lines) + ("\n" + note if note else "")
     except Exception as e:

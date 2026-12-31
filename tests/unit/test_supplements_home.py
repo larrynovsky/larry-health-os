@@ -114,6 +114,21 @@ def test_summary_puts_supplements_apart(db):
     assert "→ магний цитрат" not in text and "магний цитрат →" not in text
 
 
+@pytest.mark.parametrize("status", ["discontinued", "completed"])
+def test_stopped_supplement_is_not_taken(db, status):
+    """27.12: остановленные добавки уходили консилиуму как «принимает». Названия и дозы выдуманы."""
+    import patient_context
+    import treatment_db
+    import treatment_summary
+    for name, st in (("цинк пиколинат", status), ("магний цитрат", "active")):
+        treatment_db.upsert_medication(name, modality="supplement", confirmation="manual",
+                                       source="manual:owner", status=st, dosage="25 мг")
+    s = treatment_summary.build_treatment_summary()
+    assert s["text"] == ("принимает: магний цитрат (25 мг) | "
+                         "сейчас не принимает, остановлено: цинк пиколинат (25 мг)")
+    assert "принимает: магний цитрат (25 мг) | сейчас не" in patient_context.build_patient_brief()
+
+
 def test_consult_prep_hides_unconfirmed(db):
     import treatment_db
     import consult_prep

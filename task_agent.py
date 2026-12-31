@@ -1129,11 +1129,10 @@ def record_answer(task_id: int, answer_text: str,
     if not text:
         return False
 
-    task = None
-    for t in db.get_open_tasks(limit=1000):
-        if t["id"] == task_id:
-            task = t
-            break
+    def find():
+        return next((t for t in db.get_open_tasks(limit=1000) if t["id"] == task_id), None)
+    # Вопрос могли снять, пока человек писал: его слова важнее снятия.
+    task = find() or (find() if db.reopen_question(task_id) else None)
     if task is None:
         log.warning(f"record_answer: задача #{task_id} не найдена среди открытых")
         return False

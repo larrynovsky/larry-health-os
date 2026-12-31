@@ -1,0 +1,95 @@
+{
+  "module": "goal_trials",
+  "public": [
+    "goal_setting",
+    "enabled",
+    "metrics",
+    "series",
+    "is_minutes",
+    "is_clock",
+    "clock",
+    "threshold",
+    "get_goal",
+    "get_trial",
+    "goals",
+    "trials",
+    "open_trial",
+    "create_goal",
+    "save_goal_proposal",
+    "move_goal",
+    "save_trial",
+    "ask_doctor",
+    "start_trial",
+    "decline",
+    "resume",
+    "stop",
+    "answer_compliance",
+    "keep",
+    "trial_verdict",
+    "progress",
+    "advance_trials",
+    "other_changes",
+    "due_proposals",
+    "defer_proposal",
+    "unsent",
+    "mark_sent",
+    "stuck_trials"
+  ],
+  "depends_on": [
+    {
+      "module": "health_db",
+      "uses": [
+        "get_conn",
+        "save_protocol",
+        "retire_protocol"
+      ],
+      "why": "таблицы goals, goal_trials, goal_messages (миграция _migrate_goals); протокол на время пробы"
+    },
+    {
+      "module": "config_db",
+      "uses": [
+        "get_config"
+      ],
+      "why": "пороги и сроки goals.* и флаг goals.enabled",
+      "legacy": "контракта config_db ещё нет; берём только get_config"
+    },
+    {
+      "module": "prediction_core",
+      "uses": [
+        "daily_metrics"
+      ],
+      "why": "имена числовых показателей, допустимые в SQL"
+    },
+    {
+      "module": "region_pack",
+      "uses": [
+        "value"
+      ],
+      "why": "домашний часовой пояс: ночи в чужом поясе не считаются",
+      "legacy": "контракта region_pack нет; берём только value"
+    },
+    {
+      "module": "_time_inject",
+      "uses": [
+        "get_now",
+        "get_today"
+      ],
+      "why": "замораживаемое «сейчас»",
+      "legacy": "шов времени без контракта; других имён не берём"
+    }
+  ],
+  "disposability": {
+    "verdict": "disposable",
+    "items": {
+      "D1": "один домен: жизнь цели и пробы и её счёт; модель — goal_proposals, разговор — handlers/goals",
+      "D2": "контракт объявлен здесь: ряд и порог, переходы состояний, итог, очередь сообщений, датчик; остальное с подчёркиванием; кроме функций объявлены имена: NotEnoughData, COMPLIANCE",
+      "D3": "только get_conn, протоколы, конфиг, имена показателей и домашний пояс",
+      "D4": "~510 строк — выше ориентира. Делить счёт и состояния не стали: порог, отрезок и итог судят одни и те же ночи, а переход и сообщение пишутся одной транзакцией",
+      "D5": "tests/unit/test_goal_trials.py и test_goal_trials_sensor.py; мутации plans/mutate_goal_trials_2026-12-30.sh",
+      "D6": "общие инварианты в схеме: одна открытая проба на цель (частичный индекс), одно сообщение на событие (UNIQUE), закрытые списки состояний (CHECK)"
+    },
+    "rationale": "Переписывается с нуля по этому контракту, схеме в миграции и тестам.",
+    "date": "2026-12-30",
+    "oracle": "tests/unit/test_goal_trials.py"
+  }
+}

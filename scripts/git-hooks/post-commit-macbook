@@ -109,6 +109,20 @@ fi
   # ретрай через паузу лечит это БЕЗ тревоги человеку. Эскалируем (ступень 3) только
   # если и ретрай упал И авто-ремонта не существует (см. классификацию ниже).
   push_ok=false
+  # Мёртвый канал — отказ, а не вечное ожидание (урок C-178; там чинили стенд, деплой остался), и
+  # короткий обрыв при плохой связи — повтор, а не служба на старом коде (27.12). 255 = обрыв ssh.
+  # Все команды ниже безвредны при повторе.
+  _SSH_OPTS="-o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+  export GIT_SSH_COMMAND="ssh $_SSH_OPTS"
+  ssh() {
+    local _n _rc
+    for _n in 1 2 3; do
+      _rc=0; command ssh $_SSH_OPTS "$@" || _rc=$?
+      [ "$_rc" -eq 255 ] || return "$_rc"
+      [ "$_n" -eq 3 ] || sleep "${DEPLOY_SSH_SLEEP:-5}"
+    done
+    return 255
+  }
   # Что УЖЕ стоит на Studio — снимаем ДО пуша: remote-tracking ref двигает только успешный
   # push, поэтому диапазон «задеплоено..HEAD» включает и код из пуша, который упал раньше
   # (урок C-42: смысл берём из события git, без своего файла состояния).
@@ -123,12 +137,20 @@ fi
     # addopts, то есть БЕЗ slow: помеченное туда не доезжает ни к кому.
     # Значение по умолчанию не изменилось; переопределяет его только тест.
     RETRY_SLEEP="${DEPLOY_RETRY_SLEEP:-25}"
-    echo "$(date): push attempt 1 FAILED — ретрай через ${RETRY_SLEEP}с (лечим transient race)"
-    sleep "$RETRY_SLEEP"
-    if git push studio main 2>&1; then
-      push_ok=true
-      echo "$(date): push retry OK — был transient (§13 авто-заживление, без тревоги)"
-    fi
+    # Попыток по умолчанию две; закрытие нити просит больше (DEPLOY_PUSH_TRIES), потому что
+    # слияние уже в main. Отказ самой Studio («rejected») дольше двух попыток не повторяем.
+    for ((_try = 2; _try <= ${DEPLOY_PUSH_TRIES:-2}; _try++)); do
+      echo "$(date): push attempt $((_try - 1)) FAILED — ретрай через ${RETRY_SLEEP}с (лечим transient race)"
+      sleep "$RETRY_SLEEP"
+      if _push_out="$(git push studio main 2>&1)"; then
+        echo "$_push_out"
+        push_ok=true
+        echo "$(date): push retry OK — был transient (§13 авто-заживление, без тревоги)"
+        break
+      fi
+      echo "$_push_out"
+      [[ "$_push_out" == *rejected* ]] && break
+    done
   fi
 
   if $push_ok; then

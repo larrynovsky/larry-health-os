@@ -151,7 +151,7 @@ class LifestyleAgent:
 
         response = await client.messages.create(task="lifestyle_agents.generate_mdt_opinion",
                 model=hai_core.model_for("lifestyle"),
-                max_tokens=500,
+                max_tokens=1200,
                 system=system_prompt,
                 messages=[{"role": "user", "content": user_message}],
                 deadline="measured",   # срок — из замера модели (llm_client.call_timeout)

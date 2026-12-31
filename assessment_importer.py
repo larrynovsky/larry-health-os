@@ -77,6 +77,12 @@ def describe_scores(source_id: str, scores: dict) -> str | None:
     head = f"{inst.get('title_ru') or inst.get('name') or source_id}, {_RECALL_RU.get(inst.get('recall_period'), '')}".rstrip(", ")
     th = inst.get("thresholds") or {}
     th_ru = inst.get("threshold_labels_ru") or {}
+    # Вспомогательные шкалы (aux: отдельный пункт-отметка, PHQ-9 п.9) не отменяют полосу итога,
+    # а дописываются к ней, когда сработала их отметка (status_at_raw).
+    aux = {k: v for k, v in scores.items() if (subs.get(k) or {}).get("aux")}
+    flagged = [label(k) for k, v in aux.items() if _raw_status(inst, subs[k], v)]
+    tail = ("; " + i18n.t("assessment.scores.flagged", lang, items=", ".join(flagged))) if flagged else ""
+    scores = {k: v for k, v in scores.items() if k not in aux}
     if set(scores) == {"total"} and th:
         rs = inst.get("response_scale") or {}
         lo, hi = rs.get("min", 0), rs.get("max", 4)
@@ -87,7 +93,7 @@ def describe_scores(source_id: str, scores: dict) -> str | None:
             band = (th_ru.get(passed[-1], passed[-1]) if passed else
                     th_ru.get("below", i18n.t("assessment.scores.below_thresholds", lang)))
             return i18n.t("assessment.scores.total", lang, head=head, raw=raw,
-                          maximum=(hi - lo) * n + lo * n, band=band)
+                          maximum=(hi - lo) * n + lo * n, band=band) + tail
     worse = {k: v for k, v in scores.items()
              if subs.get(k, {}).get("direction", "symptom_higher_worse") == "symptom_higher_worse"}
     better = {k: v for k, v in scores.items() if k not in worse}
@@ -102,7 +108,42 @@ def describe_scores(source_id: str, scores: dict) -> str | None:
         parts.append(i18n.t("assessment.scores.other_zero", lang, count=len(worse) - len(felt)))
     for k, v in better.items():
         parts.append(i18n.t("assessment.scores.function", lang, label=label(k), value=round(v)))
-    return f"{head}: " + "; ".join(parts)
+    return f"{head}: " + "; ".join(parts) + tail
+
+
+def score_lines(start, end) -> list[str]:
+    """Заполненные опросники за период для запроса модели: строка на заполнение, у каждой шкалы предел и
+    направление. Голое число модель читает наугад: высокая бодрость стала «дефицитом» (30.12)."""
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            "SELECT date, source, test_name, value, unit FROM lab_results WHERE source LIKE 'instrument:%' "
+            "AND value IS NOT NULL AND date BETWEEN ? AND ? ORDER BY date, source, test_name",
+            (str(start), str(end))).fetchall()
+    out, filled = [], {}
+    for r in rows:
+        source_id = r["source"].removeprefix("instrument:")
+        if r["unit"] == "score_0_100":
+            filled.setdefault((r["date"], source_id), {})[r["test_name"].removeprefix(f"{source_id}_")] = r["value"]
+        else:   # старая запись не в шкале 0–100: каталог её не опишет
+            out.append(f"{r['date']}: {r['test_name']}: {r['value']} {r['unit'] or ''} (предел и направление не записаны)")
+    for (day, source_id), scores in filled.items():
+        text = describe_scores(source_id, scores) or (
+            f"{source_id}: " + ", ".join(f"{k} {v}" for k, v in scores.items())
+            + " (из 100; каталога нет, направление неизвестно)")
+        out.append(f"{day}: {text}")
+    return sorted(out)
+
+
+def _raw_status(instrument, sub, score):
+    """status_at_raw шкалы: {min, status} по среднему сырому баллу её пунктов → status или None.
+    Балл в lab_results — 0–100; сырое значение восстанавливается по response_scale каталога."""
+    rule = (sub or {}).get("status_at_raw")
+    if not rule:
+        return None
+    rs = instrument.get("response_scale") or {}
+    lo, hi = rs.get("min", 1), rs.get("max", 4)
+    raw = lo + float(score) / 100.0 * max(1, hi - lo)
+    return rule["status"] if raw >= rule["min"] - 1e-3 else None  # балл округлён до 0.01 из 100
 
 
 def _compute_subscale_scores(instrument, raw_responses):
@@ -191,16 +232,18 @@ def import_file(path):
     # Сохраняем каждый subscale как отдельную lab_result запись
     inserted = 0
     lab_result_ids: list[int] = []
+    subs = {s.get("id"): s for s in instrument.get("subscales") or []}
     with db.get_conn() as conn:
         for sid, score in subscale_scores.items():
             test_name = f"{source_id}_{sid}"
+            status = _raw_status(instrument, subs.get(sid), score)  # отметка врачу: ⚠️ в отчёте к визиту
             try:
                 cur = conn.execute(
                     "INSERT OR REPLACE INTO lab_results "
                     "(date, source, test_name, value, unit, status, notes) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (assessment_date, f"instrument:{source_id}", test_name, float(score),
-                     "score_0_100", None,
+                     "score_0_100", status,
                      f"wording_hash={file_hash[:20]}; n_items={len([i for i in (raw_responses or {})])}"),
                 )
                 inserted += 1

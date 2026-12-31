@@ -459,6 +459,59 @@ def fault(tech: str, person_key: "str | None" = "common.error.our_side", *,
     return i18n.t(person_key, **kw)
 
 
+DESK_STATUS = "devops_desk_status.json"   # пишет devops_desk.run рядом с журналом сбоев (хост и контейнер)
+DESK_OUTBOX = "devops_outbox.jsonl"       # пишет technical(), забирает devops_desk
+DESK_FRESH_S = 2 * 3600                   # проход каждые 10 минут; два часа тишины — сторож стоит
+
+
+def desk_status() -> dict | None:
+    """Последняя отметка стола DevOps-агента; None — у этой установки его нет (или отметка нечитаема)."""
+    import json
+    try:
+        st = json.loads((_faults_journal().parent / DESK_STATUS).read_text(encoding="utf-8"))
+        return st if isinstance(st, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def desk_silence_hours() -> float | None:
+    """Сколько часов молчит сторож DevOps-агента. None — жив или у установки его нет вовсе."""
+    from _time_inject import get_now
+    path = _faults_journal().parent / DESK_STATUS
+    if not path.exists():
+        return None
+    try:
+        age = get_now().timestamp() - float((desk_status() or {})["at"])
+    except (KeyError, TypeError, ValueError):
+        age = float("inf")                # отметка есть, но не читается — это не «жив»
+    return None if 0 <= age <= DESK_FRESH_S else abs(age) / 3600
+
+
+def technical(key: str, msg: str, *, info: bool = False, owner_too: bool = False, otherwise=None) -> str:
+    """ТЕХНИЧЕСКОЕ сообщение — DevOps-агенту (решение владельца 2026-12-27), без медицинских данных.
+
+    key — предмет: пока задача с этим ключом открыта, повтор её не плодит. info — к сведению, результата не ждём.
+    owner_too — ещё и владельцу сразу: действие может сделать только он (ключ, счёт, его телефон).
+    Сторож стоит, почтамт сломан или у установки агента нет — прежний путь `otherwise` (по умолчанию
+    notify_operator): сообщение без получателя хуже сообщения не тому.
+    """
+    import json
+    from _time_inject import get_now
+    st = desk_status()
+    if st and st.get("ok") is True and desk_silence_hours() is None:
+        try:
+            line = json.dumps({"ts": get_now().isoformat(), "key": key, "text": msg, "info": info},
+                              ensure_ascii=False)
+            with (_faults_journal().parent / DESK_OUTBOX).open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            return notify_operator(msg) if owner_too else "desk"
+        except OSError as e:
+            print(f"notify.technical: журнал не записан ({type(e).__name__}) — шлю прежним путём", file=sys.stderr)
+    return (otherwise or notify_operator)(msg)
+
+
 def weekly_path() -> Path:
     """Общий дом журнала: писатели и понедельничный сборщик используют один путь."""
     return Path(os.environ.get("HEALTH_OWNER_WEEKLY") or

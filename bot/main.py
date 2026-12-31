@@ -186,6 +186,10 @@ def build_app(token: str, request=None) -> Application:
     import handlers.hypotheses as _hyp_h
     _hyp_h.register(app, owner)
 
+    # goals: /goal — цели и пробы (sleep-goals, 30.12)
+    import handlers.goals as _goals_h
+    _goals_h.register(app, owner)
+
     # symptom-intake (visual) — ДО messages (перехватывает фото с подписью-жалобой).
     # Гейт флага: регистрируется ТОЛЬКО при symptom_intake_enabled (WP4, dark by default).
     # fail-safe: ошибка чтения флага/импорта не должна ронять старт бота.

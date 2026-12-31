@@ -25,25 +25,19 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import api_spend_log
 from _time_inject import get_today
 
 LOGS_DIR = SCRIPT_DIR / "logs"
 SPEND_LOG = LOGS_DIR / "test_api_spend.log"
-AGENT_SPEND_LOG = LOGS_DIR / "agent_api_spend.log"  # SX-20: survivorship agents
 
 
-# ── Цены (USD per 1M tokens) — обновляйте при изменении прайса Anthropic ──
-PRICES = {
-    "claude-haiku-4-5": {"input": 1.0, "output": 5.0},
-    "claude-haiku-4-5-20251001": {"input": 1.0, "output": 5.0},
-    "claude-sonnet-4-6": {"input": 3.0, "output": 15.0},
-    "claude-opus-4-7": {"input": 15.0, "output": 75.0},
-}
+PRICES = api_spend_log.prices()   # единственный дом цен — methodology/llm_prices.json
 
 
 def _cost(model: str, tokens_in: int, tokens_out: int) -> float:
-    p = PRICES.get(model, {"input": 1.0, "output": 5.0})
-    return (tokens_in * p["input"] + tokens_out * p["output"]) / 1_000_000
+    """Модель без цены идёт нулём; дыру в прайсе ловит test_model_pricing."""
+    return api_spend_log.cost_usd(model, tokens_in, tokens_out) or 0.0
 
 
 def _read_log_lines(path):
@@ -65,7 +59,10 @@ def _read_log_lines(path):
 
 def aggregate(month: str) -> dict:
     """month: 'YYYY-MM'. Возвращает dict с total + per_test + cache_stats."""
-    if not SPEND_LOG.exists():
+    sources = _read_log_lines(SPEND_LOG)
+    for path in api_spend_log.log_paths():
+        sources += _read_log_lines(path)
+    if not sources:
         return {"month": month, "total_usd": 0, "calls": 0,
                 "cache_hit_ratio": None, "per_test": {}, "note": "log not found"}
 
@@ -75,9 +72,8 @@ def aggregate(month: str) -> dict:
     total = {"calls": 0, "cache_hits": 0,
              "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0}
 
-    sources = _read_log_lines(SPEND_LOG) + _read_log_lines(AGENT_SPEND_LOG)
     for rec in sources:
-        if not rec.get("ts", "").startswith(month):
+        if not rec.get("ts", "").startswith(month) or rec.get("event"):
             continue
 
         tid = rec.get("test_id") or rec.get("agent") or "?"

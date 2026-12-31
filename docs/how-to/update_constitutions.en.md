@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/update_constitutions.md sha256:03040c387989 -->
+<!-- translation-of: docs/how-to/update_constitutions.md sha256:f94aea8c1b61 -->
 **English** · [Русский](update_constitutions.md)
 
 # How to update the health constitutions
@@ -79,7 +79,9 @@ ssh <studio_ssh> "tail -f /tmp/constitutions.log"
 4. Two-step generation:
    - Step 1: `_build_prompt()` → Claude Opus → fresh text
    - Step 2: if a previous version exists → `_build_diff_prompt()` → insert `## Что изменилось`
-5. After all domains: `_run_alert_review()` → analyzes the diff → alerts in Telegram
+5. After all domains: `_announce_update()` → a short Telegram message: up to three items, “to do” and
+   “ask your doctor”, with buttons, or one line saying there is nothing to do. The items are saved as tasks.
+   To see the message without sending or saving: `python3.11 generate_constitutions.py --brief-preview`
 
 **⚠️ Generation stops if:**
 - SNP count = 0 (not a single variant for the domain)

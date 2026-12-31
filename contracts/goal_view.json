@@ -1,0 +1,22 @@
+{
+  "module": "goal_view",
+  "public": ["metric_words", "shift", "size", "result_lines", "earliest_end", "goals_page"],
+  "depends_on": [
+    {"module": "goal_trials", "uses": ["goals", "trials", "progress", "other_changes", "enabled", "clock", "is_clock", "is_minutes"], "why": "состояние и счёт, только чтение"},
+    {"module": "i18n", "uses": ["t"], "why": "слова итога и единицы, ключи goals.*", "legacy": "i18n — легаси вне периметра §15, контракта нет"}
+  ],
+  "disposability": {
+    "verdict": "disposable",
+    "items": {
+      "D1": "один домен: цели и пробы словами",
+      "D2": "goals_page для дашборда; metric_words, shift, size, result_lines — общие с карточками бота; earliest_end — срок",
+      "D3": "goal_trials, i18n",
+      "D4": "~110 строк",
+      "D5": "tests/unit/test_goal_view.py — настоящая страница на временной базе",
+      "D6": "пока проба идёт, средних не отдаёт; ничего не пишет"
+    },
+    "rationale": "Переписывается с нуля по этому контракту и тестам.",
+    "date": "2026-12-31",
+    "oracle": "tests/unit/test_goal_view.py"
+  }
+}

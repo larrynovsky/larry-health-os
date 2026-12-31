@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/thread_worktree.md sha256:37039aea0d5d -->
+<!-- translation-of: docs/how-to/thread_worktree.md sha256:1763e04df348 -->
 **English** · [Русский](thread_worktree.md)
 
 # How to work on a thread in its own worktree
@@ -97,6 +97,14 @@ and retry closing. Do not guess at someone else's side — the same rule applies
 the merge conflict below.
 
 **A merge gate rejected the trial** (code 14). The test run did not start — that is the point. The script restored the main copy after the trial merge. Read the gate's message, fix the issue in the thread's worktree, and retry closing.
+
+**The connection to Studio is lost** (code 17; since December 27). This is not a red run: there is no verdict, and nothing was merged.
+The run proceeds on Studio by itself, so a dropped connection, a phone hotspot, a sleeping MacBook or a dead session
+does not affect it. Retry the same closing when the connection returns: if the thread's tree is unchanged after the rebase,
+the script attaches to the run in progress or takes a green result less than 6 hours old. It does not reuse a red result;
+it runs the suite again. The script waits out short drops by itself. Merging and deployment still happen
+on the MacBook (the only writer, § C of the rulebook), so it must be awake and connected at the end.
+The mechanism is in `scripts/stand_run.sh` and `scripts/test_on_studio.sh`.
 
 **The full run is red** (code 12). Nothing was merged or deployed; the worktree is
 still there. If the failure is SOMEONE ELSE'S — not a rare case: on September 15, two such failures lasted a full day —

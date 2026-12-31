@@ -69,11 +69,11 @@
    "mode": "think",
    "why": "суждение: между входом и ответом есть вывод"
   },
-  "generate_constitutions._call_claude": {
+  "generate_constitutions._brief_ask": {
    "mode": "think",
-   "why": "суждение: между входом и ответом есть вывод"
+   "why": "суждение: отобрать, что из изменений требует действия человека"
   },
-  "generate_constitutions._run_alert_review": {
+  "generate_constitutions._call_claude": {
    "mode": "think",
    "why": "суждение: между входом и ответом есть вывод"
   },
@@ -125,6 +125,22 @@
    "mode": "think",
    "why": "суждение: между входом и ответом есть вывод"
   },
+  "goal_proposals.goal": {
+   "mode": "think",
+   "why": "суждение: желание человека переводится в показатель и цель по его данным"
+  },
+  "goal_proposals.ideas": {
+   "mode": "think",
+   "why": "суждение: из данных человека выводятся перемены"
+  },
+  "goal_proposals.safety": {
+   "mode": "think",
+   "why": "суждение: риск перемены при лечении и диагнозах человека"
+  },
+  "goal_proposals.trial": {
+   "mode": "think",
+   "why": "суждение: выбор одной пробы и её срока по данным и статьям"
+  },
   "hai_chat.judge_service_trouble": {
    "mode": "think",
    "why": "суждение: между входом и ответом есть вывод"
@@ -164,6 +180,26 @@
   "hypothesis_consilium_eval._call_eval_specialist_async": {
    "mode": "think",
    "why": "суждение: между входом и ответом есть вывод"
+  },
+  "hypothesis_factors.judge": {
+   "mode": "think",
+   "why": "суждение: говорит ли улика о том же самом факторе"
+  },
+  "hypothesis_factors.clarify": {
+   "mode": "think",
+   "why": "суждение: понятен ли ответ человека и не спорит ли он с известным"
+  },
+  "hypothesis_factors.remember": {
+   "mode": "read",
+   "why": "выбор предложений, где человек сообщает о себе; текст берёт код"
+  },
+  "hypothesis_factors.confirm": {
+   "mode": "think",
+   "why": "суждение: отвечает ли улика на вопрос другими словами"
+  },
+  "hypothesis_factors.rewrite": {
+   "mode": "think",
+   "why": "суждение: что остаётся от гипотезы без неподтверждённого"
   },
   "hypothesis_semantic_check._haiku_compare": {
    "mode": "think",

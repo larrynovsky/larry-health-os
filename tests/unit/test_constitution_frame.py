@@ -61,8 +61,11 @@ def _run_if_changed(monkeypatch, new_snap):
     monkeypatch.setattr(config_db, "upsert_config", lambda k, **kw: writes.__setitem__(k, kw))
     monkeypatch.setattr(gc, "_generate_one", lambda d, dry_run=False: built.append(d) or "текст")
     monkeypatch.setattr(gc, "_save", lambda d, t: None)
+    told = []
+    monkeypatch.setattr(gc, "_tg_notify", lambda t, *a, **k: told.append(t) or True)
     monkeypatch.setattr(sys, "argv", ["generate_constitutions.py", "--if-changed"])
     gc.main()
+    assert len(told) == 1 and "\n" not in told[0], "после пересборки человеку уходит ровно одна строка (27.12)"
     return built, writes
 
 

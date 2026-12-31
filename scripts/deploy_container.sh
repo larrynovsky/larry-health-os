@@ -44,7 +44,7 @@ NEXT="$LOCK.next"
 # НОЧНОЙ ПРОГОН ТЕСТОВ (night_repair 63c4c66b, разбор Марвина 25.11). Прогон идёт в cron-контейнере
 # в 00:00 (supercronic), и compose up пересоздаёт этот контейнер — прогон умирает без итога. Так
 # было 22.11: деплой 78713d0e закончился в 00:00:08, итога ночи нет, утром тревога «прогон не
-# состоялся». Ждём ДО замка: ожидание с замком в руках держит очередь, а её срок — 15 минут.
+# состоялся». Ждём ДО замка: ожидание с замком в руках держит очередь, а её срок — 30 минут (15 до 27.12).
 # Проба — /proc контейнера (ps в образе нет); [s] не даёт пробе найти саму себя.
 suite_running() {
     if [ -n "${HEALTH_DEPLOY_SUITE_PROBE:-}" ]; then sh -c "$HEALTH_DEPLOY_SUITE_PROBE"; return; fi
@@ -66,7 +66,7 @@ wait_suite() {
 STEP="ожидание ночного прогона тестов"
 wait_suite || true
 STEP="очередь деплоя"
-for i in $(seq 1 "${HEALTH_DEPLOY_WAIT_TRIES:-180}"); do
+for i in $(seq 1 "${HEALTH_DEPLOY_WAIT_TRIES:-360}"); do
     if mkdir "$LOCK" 2>/dev/null; then echo $$ > "$LOCK/pid"; break; fi
     p=$(cat "$LOCK/pid" 2>/dev/null)
     if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then rm -rf "$LOCK"; continue; fi
@@ -119,13 +119,39 @@ STEP="манифест git для образа"
 # манифеста (git_facts, тот же, что у песочницы test_on_studio). Замер 30.09 07:50: без него утренний
 # pytest в контейнере упал на сборе (INTERNALERROR) и не прогнал ни одного теста.
 FACTS_DIR=$(mktemp -d)
-/opt/homebrew/bin/python3.11 -c 'import sys, pathlib, git_facts; git_facts.write_manifest(pathlib.Path(sys.argv[1]))' \
+# Даты нитей едут там же (30.12): без них сторож застрявших нитей падал в контейнере 90 ночей (C-229).
+/opt/homebrew/bin/python3.11 -c 'import sys, pathlib, datetime, git_facts, weekly_digest; git_facts.write_manifest(pathlib.Path(sys.argv[1]), thread_dates=weekly_digest.thread_last_activity(datetime.date.today()))' \
     "$FACTS_DIR/.git_facts.json" || exit 1
 STEP="сборка образа ${SHA}"
+# СЕТЬ НЕ ДОЛЖНА РОНЯТЬ НИ СБОРКУ, НИ БОТА (нить image-build-net). Замер 27.12: сеть Studio отдавала
+# 35–122 КБ/с с обрывами, apt-get внутри сборки дважды вырос до 3,3 ГБ и был убит ядром (код 137) — память
+# кончилась у ВСЕЙ виртуальной машины, где живут бот и база, контейнеры остались на старом коде.
+# Причина роста в apt не найдена (похожий отчёт: Launchpad 2133030), поэтому лечится не она, а три следствия:
+#   --memory — убит будет шаг сборки, а не сосед; 2 ГБ при пике pip 275 МБ (замер того же дня);
+#   повтор — обрыв сети проходит сам; срок ожидания очереди выше поднят под три попытки;
+#   готовый образ этого коммита не собирается заново — ждавший деплой пересобирал тот же HEAD.
+# Метка языков: сменились языки тенанта — образ того же коммита уже не подходит.
+READY=$(docker --context "$CTX" image inspect --format '{{.Id}} ocr={{index .Config.Labels "health.ocr"}}' "health-os:${SHA}" 2>/dev/null)
 # ${arr[@]+...}: /bin/bash 3.2 на macOS с set -u падает на пустом массиве.
-git archive --add-file="$FACTS_DIR/.git_facts.json" HEAD | DOCKER_BUILDKIT=0 docker --context "$CTX" build -q -f docker/Dockerfile \
-    --build-arg "TARGETARCH=${ARCH}" ${OCR_ARGS[@]+"${OCR_ARGS[@]}"} \
-    -t "health-os:${SHA}" -t health-os:local - || exit 1
+build_image() {
+    git archive --add-file="$FACTS_DIR/.git_facts.json" "$SHA" | DOCKER_BUILDKIT=0 docker --context "$CTX" build -q -f docker/Dockerfile \
+        --force-rm --memory "${HEALTH_BUILD_MEMORY:-2g}" --memory-swap "${HEALTH_BUILD_MEMORY:-2g}" \
+        --label "health.ocr=${LANGS}" \
+        --build-arg "TARGETARCH=${ARCH}" ${OCR_ARGS[@]+"${OCR_ARGS[@]}"} \
+        -t "health-os:${SHA}" -t health-os:local -
+}
+if [ -n "$READY" ] && [ "${READY#* ocr=}" = "$LANGS" ]; then
+    echo "$(date '+%F %T') образ ${SHA} уже собран — беру его"
+    docker --context "$CTX" tag "health-os:${SHA}" health-os:local || exit 1
+else
+    BUILD_TRIES="${HEALTH_BUILD_TRIES:-3}"
+    for i in $(seq 1 "$BUILD_TRIES"); do
+        build_image && break
+        echo "$(date '+%F %T') сборка ${SHA}: попытка ${i} из ${BUILD_TRIES} не удалась"
+        [ "$i" -lt "$BUILD_TRIES" ] || exit 1
+        sleep "${HEALTH_BUILD_PAUSE_S:-30}"
+    done
+fi
 STEP="языки OCR в образе ${SHA} (${LANGS:-умолчание})"
 if [ -n "$LANGS" ]; then
     HAVE=$(docker --context "$CTX" run --rm --entrypoint tesseract "health-os:${SHA}" --list-langs 2>&1)
@@ -135,7 +161,7 @@ if [ -n "$LANGS" ]; then
 fi
 STEP="манифест git в образе ${SHA}"
 docker --context "$CTX" run --rm --entrypoint python "health-os:${SHA}" -c \
-    "import git_facts, sys; sys.exit(git_facts.source() != 'manifest' or git_facts.head_sha() != '${SHA}')" || exit 1
+    "import git_facts, sys; sys.exit(git_facts.source() != 'manifest' or git_facts.head_sha() != '${SHA}' or not git_facts.manifest_thread_dates())" || exit 1
 rm -rf "$FACTS_DIR"
 STEP="рендер compose и override"
 /opt/homebrew/bin/python3.11 scripts/install.py --docker --tz "$TZ_HOST" >/dev/null || exit 1
@@ -157,7 +183,7 @@ if suite_running; then
         DONE=1; exit 0
     fi
     STEP="очередь деплоя (повторно)"
-    for i in $(seq 1 "${HEALTH_DEPLOY_WAIT_TRIES:-180}"); do
+    for i in $(seq 1 "${HEALTH_DEPLOY_WAIT_TRIES:-360}"); do
         if mkdir "$LOCK" 2>/dev/null; then echo $$ > "$LOCK/pid"; break; fi
         p=$(cat "$LOCK/pid" 2>/dev/null)
         if [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; then rm -rf "$LOCK"; continue; fi

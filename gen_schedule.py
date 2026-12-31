@@ -120,9 +120,12 @@ def _module_short(plist: dict) -> str:
             p = Path(arg)
             if p.is_absolute() and REPO not in p.parents:     # скрипт вне репозитория (22.12 colima → ~/Projects/infra/vmdisks):
                 try:                                         # полный путь от дома, иначе карта называет несуществующий файл репо
-                    return "~/" + str(p.relative_to(Path.home()))
+                    rel = p.relative_to(Path.home())
                 except ValueError:                           # вне дома — как было (золотые байты K5 сняты на /invented/…)
                     return p.name
+                if len(rel.parts) > 1 and (REPO / Path(*rel.parts[1:])).is_file():
+                    return p.name                            # тот же файл в этом дереве: карту собирают и из копии репо (26.12)
+                return "~/" + str(rel)
             return p.name
     return Path(pa[0]).name
 

@@ -1,0 +1,93 @@
+{
+  "module": "goal_proposals",
+  "public": [
+    "propose_goal",
+    "propose_trial",
+    "needs_doctor"
+  ],
+  "depends_on": [
+    {
+      "module": "goal_trials",
+      "uses": [
+        "metrics",
+        "series",
+        "threshold",
+        "goal_setting",
+        "is_minutes",
+        "is_clock",
+        "clock",
+        "NotEnoughData",
+        "get_goal",
+        "get_trial",
+        "trials",
+        "save_goal_proposal",
+        "save_trial"
+      ],
+      "why": "ряды и порог для входа и проверки; сохранение предложения"
+    },
+    {
+      "module": "hai_core",
+      "uses": [
+        "get_client",
+        "get_model",
+        "answer_language"
+      ],
+      "why": "вызов модели через общий выход",
+      "legacy": "контракта hai_core нет; берём то же, что соседи по вызовам"
+    },
+    {
+      "module": "llm_client",
+      "uses": [
+        "answer_text"
+      ],
+      "why": "единственный читатель ответа модели",
+      "legacy": "контракта llm_client нет; берём только answer_text"
+    },
+    {
+      "module": "pubmed_client",
+      "uses": [
+        "egress_safe",
+        "search_pubmed"
+      ],
+      "why": "статьи; запрос со сведениями о человеке не уходит",
+      "legacy": "контракта pubmed_client нет"
+    },
+    {
+      "module": "hypothesis_factors",
+      "uses": [
+        "evidence"
+      ],
+      "why": "всё известное о человеке, не из догадок модели"
+    },
+    {
+      "module": "health_db",
+      "uses": [
+        "get_active_protocols"
+      ],
+      "why": "что человек уже делает"
+    },
+    {
+      "module": "_time_inject",
+      "uses": [
+        "get_now",
+        "get_today"
+      ],
+      "why": "замораживаемое «сейчас»",
+      "legacy": "шов времени без контракта; других имён не берём"
+    }
+  ],
+  "disposability": {
+    "verdict": "disposable",
+    "items": {
+      "D1": "один домен: получить предложение цели или пробы и отбить негодное",
+      "D2": "два входа (цель, проба), правило врача и отказ; кроме функций объявлены имена: ProposalRejected",
+      "D3": "контракт goal_trials, evidence(), клиент модели и PubMed",
+      "D4": "~340 строк, из них треть — тексты запросов",
+      "D5": "tests/unit/test_goal_proposals.py: каждая проверка краснеет на своём негодном ответе; мутации plans/mutate_goal_trials_2026-12-30.sh",
+      "D6": "правило врача (needs_doctor) — решение владельца 30.12; хранится в пробе, goal_trials.start_trial проверяет его второй раз"
+    },
+    "rationale": "Переписывается с нуля по этому контракту, схеме в миграции и тестам.",
+    "date": "2026-12-30",
+    "oracle": "tests/unit/test_goal_proposals.py"
+  }
+}

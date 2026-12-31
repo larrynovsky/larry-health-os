@@ -313,3 +313,55 @@ def test_defer_flags_medical(db, anthropic_mock, monkeypatch):
         ).fetchone()
     assert row["authority_source"] == "genome"
     assert row["medical_flag"] == 1, "DEFER генетики обязан быть medical_flag"
+
+
+def _rows(db):
+    return {r["current_key"]: r["status"] for r in db.execute(
+        "SELECT current_key, status FROM memory_consolidation_proposals")}
+
+
+def test_same_facts_are_not_asked_again(db, anthropic_mock, monkeypatch):
+    """29.12.2026: одни и те же факты уходили модели каждую ночь. Факты ниже выдуманы."""
+    import memory_facts_db as mf
+    mc = _arm(anthropic_mock, monkeypatch)
+    mf.save_fact("fact", "FIXTURE DEVICE", key="device")
+    mf.save_fact("fact", "p.Gly12Asp heterozygous (synthetic)", key="genotype_GENEX")
+    mc.run_nightly()
+    assert _rows(db)["genotype_GENEX"] == "deferred_kept" and _rows(db)["device"] == "pending"
+    assert mc.run_nightly()["proposed"] == 0 and len(anthropic_mock.calls) == 1
+    assert _rows(db)["device"] == "pending", "предложения неизменной партии остаются в силе"
+
+    # геном пополнился — отложенный DEFER применяется по базе, без модели
+    db.add_genetic_variant("rs0000001", gene="GENEX")
+    assert mc.run_nightly()["auto_applied"]["DEFER"] == 1 and len(anthropic_mock.calls) == 1
+
+    mc.run_nightly()                        # факт ушёл из активных — партия другая
+    assert len(anthropic_mock.calls) == 2
+
+
+def test_changed_or_old_batch_is_asked_again(db, anthropic_mock, monkeypatch):
+    import memory_facts_db as mf
+    mc = _arm(anthropic_mock, monkeypatch)
+    mf.save_fact("fact", "FIXTURE DEVICE", key="device")
+    mc.run_nightly()
+    mf.save_fact("fact", "FIXTURE DEVICE 2", key="device")
+    mc.run_nightly()
+    assert len(anthropic_mock.calls) == 2, "изменился факт"
+    import health_db
+    with health_db.get_conn() as conn:
+        conn.execute("UPDATE memory_consolidation_proposals SET created_at=datetime('now','-31 days')")
+    mc.run_nightly()
+    assert len(anthropic_mock.calls) == 3, "ответ старше месяца"
+    n = db.execute("SELECT COUNT(*) FROM memory_consolidation_proposals "
+                   "WHERE status='pending' AND current_key='device'").fetchone()[0]
+    assert n == 1, "прежние предложения стёрты, а не накоплены"
+
+
+def test_unreadable_answer_is_asked_again(db, anthropic_mock, monkeypatch):
+    import anthropic, memory_consolidation as mc, memory_facts_db as mf
+    monkeypatch.setattr(mc.hai_core, "get_client", lambda: anthropic.Anthropic(api_key="fake"))
+    anthropic_mock.script(match="Факты", response="не json")
+    mf.save_fact("fact", "FIXTURE DEVICE", key="device")
+    mc.run_nightly()
+    mc.run_nightly()
+    assert len(anthropic_mock.calls) == 2

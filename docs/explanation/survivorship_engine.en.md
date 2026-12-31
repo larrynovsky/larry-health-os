@@ -190,7 +190,7 @@ This step is mandatory for **all** three hypothesis sources to avoid duplicates 
 ## What we reuse unchanged
 
 - `cbcr_hypothesis.generate_hypothesis_with_critique()` + `flatten_cbcr_payload()` — the hypothesis engine.
-- `_notify_patient_view()` — Telegram format “noticed / possible causes / what to do / when to see a doctor.”
+- `notify_patient_view()` — Telegram format “noticed / possible causes / what to do / when to see a doctor.”
 - `save_problem_proposal()`, `save_task()`, `save_memory()` — escalation channels.
 - `pubmed_client.search_pubmed()` — NCBI E-utilities client.
 - fswatch + tesseract OCR pipeline (for future phase 4 — PRO JSON import).

@@ -3,7 +3,7 @@
 Sprint 5 finish (2026-05-22): извлечено из dashboard.py.
 
 GET endpoints:
-  /, /profile, /hypotheses, /protocols, /tasks, /problems,
+  /, /profile, /hypotheses, /protocols, /goals, /tasks, /problems,
   /medical-record,
   /labs, /constitutions, /constitutions/{slug}, /genome, /audit
 """
@@ -35,6 +35,8 @@ def home(request: Request):
         "hypotheses_all":  _q("SELECT COUNT(*) AS n FROM memory WHERE category='hypothesis'")[0]["n"],
         "protocols_active": _q("SELECT COUNT(*) AS n FROM protocols WHERE status='active'")[0]["n"],
         "protocols_total":  _q("SELECT COUNT(*) AS n FROM protocols")[0]["n"],
+        "goals_active": (_q("SELECT COUNT(*) AS n FROM goals WHERE status IN ('new','proposed','active','paused')")[0]["n"]
+                         if _has_table("goals") else 0),
         "tasks_open":      _q("SELECT COUNT(*) AS n FROM tasks WHERE status='open'")[0]["n"],
         "problems_active": _q("SELECT COUNT(*) AS n FROM problem_list WHERE status LIKE 'active%' OR status LIKE 'watch%'")[0]["n"],
         "proposals_pending": _q("SELECT COUNT(*) AS n FROM problem_list_proposals WHERE status='pending'")[0]["n"],
@@ -161,6 +163,14 @@ def protocols(request: Request):
         "fits": ({p["id"]: protocol_fit.fit_line(p["id"]) for p in protos}
                  if _has_table("protocol_fit_checks") else {}),
     })
+
+
+@router.get("/goals", response_class=HTMLResponse)
+def goals_view(request: Request):
+    import goal_view
+    # До первой миграции таблиц ещё нет — для человека это то же, что «выключено».
+    data = goal_view.goals_page() if _has_table("goals") else {"enabled": False, "current": [], "past": []}
+    return templates.TemplateResponse(request, "goals.html", {"request": request, **data})
 
 
 @router.get("/tasks", response_class=HTMLResponse)

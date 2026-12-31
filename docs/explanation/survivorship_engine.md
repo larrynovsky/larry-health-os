@@ -189,7 +189,7 @@ SURVIVORSHIP-WATCHDOG
 ## Что переиспользуем без изменений
 
 - `cbcr_hypothesis.generate_hypothesis_with_critique()` + `flatten_cbcr_payload()` — движок гипотез.
-- `_notify_patient_view()` — Telegram-формат «заметили / возможные причины / что делать / когда к врачу».
+- `notify_patient_view()` — Telegram-формат «заметили / возможные причины / что делать / когда к врачу».
 - `save_problem_proposal()`, `save_task()`, `save_memory()` — каналы эскалации.
 - `pubmed_client.search_pubmed()` — клиент NCBI E-utilities.
 - fswatch + tesseract OCR pipeline (для будущей фазы 4 — импорт PRO JSON).

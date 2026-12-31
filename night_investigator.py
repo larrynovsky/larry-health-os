@@ -25,17 +25,26 @@ dev-фикс, гашение транзиента) то же.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import os
 import re
+from datetime import timedelta
 from pathlib import Path
 
 import llm_client
 import owner_gate
 import i18n
+from _time_inject import get_today
+
+log = logging.getLogger(__name__)
 
 MODEL_ROLE = "sonnet"   # config §9 (инженер): судья диагноза; env HEALTH_INVESTIGATOR_MODEL переопределяет
 MAX_TOKENS = 1500
+# Та же находка с теми же уликами судится заново раз в неделю, а не каждую ночь
+# (замер с 23.10: 720 из 894 вызовов — повторы). §9: системная механика, ретраи.
+REASK_DAYS = 7
 
 _SYSTEM = (
     "Ты судишь падение в health-инфраструктуре. Тебе дана СВОДКА и УЛИКИ, "
@@ -103,12 +112,56 @@ def _extract_json(text: str) -> dict:
     return json.loads(m.group(0))
 
 
+def _answers_path() -> Path:
+    """env HEALTH_NIGHT_ANSWERS изолирует тесты."""
+    return Path(os.environ.get("HEALTH_NIGHT_ANSWERS")
+                or Path(__file__).parent / "logs" / "night_answers.json")
+
+
+def _load_answers() -> dict:
+    """{отпечаток: {date, answer}} не старше REASK_DAYS. Файл не читается — судим заново:
+    потеря памяти стоит денег, а не верности."""
+    path = _answers_path()
+    if not path.exists():
+        return {}
+    oldest = (get_today() - timedelta(days=REASK_DAYS)).isoformat()
+    try:
+        return {fp: r for fp, r in json.loads(path.read_text(encoding="utf-8")).items()
+                if r["date"] > oldest and isinstance(r["answer"], dict)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log.warning("память ночного разбора не прочитана, судим заново: %r", e)
+        return {}
+
+
+def _remember(fp: str, answer: dict) -> None:
+    """Хранится ОТВЕТ модели, не вердикт: owner_gate судит действие каждую ночь заново."""
+    path = _answers_path()
+    answers = _load_answers()
+    answers[fp] = {"date": get_today().isoformat(), "answer": answer}
+    tmp = path.with_suffix(".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(answers, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as e:
+        log.warning("память ночного разбора не записана: %r", e)
+
+
 def _ask(failure: dict) -> dict:
+    model, prompt = _model(), _build_prompt(failure)
+    fp = hashlib.sha256(json.dumps([model, _SYSTEM, prompt], ensure_ascii=False).encode()).hexdigest()[:16]
+    known = _load_answers().get(fp)
+    if known:
+        return known["answer"]
     client = llm_client.guarded_client()
     resp = client.messages.create(task="night_investigator._ask",
-        model=_model(), max_tokens=MAX_TOKENS, system=_SYSTEM,
-        messages=[{"role": "user", "content": _build_prompt(failure)}])
-    return _extract_json(llm_client.answer_text(resp))
+        model=model, max_tokens=MAX_TOKENS, system=_SYSTEM,
+        messages=[{"role": "user", "content": prompt}])
+    answer = _extract_json(llm_client.answer_text(resp))
+    # «Само прошло» не запоминается: вернувшаяся назавтра находка этому прямо противоречит.
+    if answer.get("classification") != "transient":
+        _remember(fp, answer)
+    return answer
 
 
 def investigate(failure: dict) -> dict:

@@ -1,0 +1,123 @@
+{
+  "module": "handlers/goals",
+  "public": [
+    "render_message",
+    "deliver_messages",
+    "run",
+    "cmd_goal",
+    "goal_new",
+    "goal_wish",
+    "goal_yes",
+    "goal_other",
+    "goal_comment",
+    "goal_close",
+    "goal_resume",
+    "trial_start",
+    "trial_doctor",
+    "trial_other",
+    "trial_comment",
+    "trial_no",
+    "trial_stop",
+    "trial_keep",
+    "compliance_most",
+    "compliance_half",
+    "compliance_rarely",
+    "register"
+  ],
+  "depends_on": [
+    {
+      "module": "goal_trials",
+      "uses": [
+        "enabled",
+        "goals",
+        "get_goal",
+        "get_trial",
+        "open_trial",
+        "create_goal",
+        "move_goal",
+        "resume",
+        "start_trial",
+        "ask_doctor",
+        "decline",
+        "stop",
+        "keep",
+        "answer_compliance",
+        "advance_trials",
+        "due_proposals",
+        "defer_proposal",
+        "unsent",
+        "mark_sent",
+        "progress",
+        "COMPLIANCE",
+        "NotEnoughData"
+      ],
+      "why": "состояние и счёт"
+    },
+    {
+      "module": "goal_view",
+      "uses": [
+        "metric_words",
+        "size",
+        "result_lines"
+      ],
+      "why": "числа с единицами и слова итога — общие с дашбордом"
+    },
+    {
+      "module": "goal_proposals",
+      "uses": [
+        "propose_goal",
+        "propose_trial"
+      ],
+      "why": "предложения"
+    },
+    {
+      "module": "bot/actions",
+      "uses": [
+        "action",
+        "on_reply",
+        "ask",
+        "button",
+        "keyboard"
+      ],
+      "why": "кнопки и ответы"
+    },
+    {
+      "module": "bot/utils",
+      "uses": [
+        "send_long"
+      ],
+      "why": "длинное сообщение частями",
+      "legacy": "контракта bot/utils нет"
+    },
+    {
+      "module": "notify",
+      "uses": [
+        "fault"
+      ],
+      "why": "сбой — в журнал",
+      "legacy": "контракта notify нет"
+    },
+    {
+      "module": "i18n",
+      "uses": [
+        "t"
+      ],
+      "why": "тексты человеку, ключи goals.*",
+      "legacy": "i18n — легаси вне периметра §15, контракта нет"
+    }
+  ],
+  "disposability": {
+    "verdict": "disposable",
+    "items": {
+      "D1": "один домен: разговор о целях — карточки, кнопки, доставка",
+      "D2": "команда, обработчики кнопок, проход run и register — как у соседних handlers/*",
+      "D3": "goal_trials, goal_proposals, bot/actions, i18n",
+      "D4": "~380 строк",
+      "D5": "tests/unit/test_goals_dialog.py — настоящие кнопки и база, Telegram подменён",
+      "D6": "отметка об отправке ставит только deliver_messages и только после отправки"
+    },
+    "rationale": "Переписывается с нуля по этому контракту, схеме в миграции и тестам.",
+    "date": "2026-12-30",
+    "oracle": "tests/unit/test_goals_dialog.py"
+  }
+}

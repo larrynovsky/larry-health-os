@@ -149,7 +149,7 @@ def check_repo(owner: str, repo: str, state: dict) -> dict:
 def _send_telegram(text: str):
     import notify
     import i18n
-    notify.weekly(i18n.t("owner.weekly.upstream"))
+    notify.technical("wellally_updates", i18n.t("owner.weekly.upstream"), info=True, otherwise=notify.weekly)
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────

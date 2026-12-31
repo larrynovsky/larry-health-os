@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/epistemic_discipline.md sha256:9e76a13de519 -->
+<!-- translation-of: docs/explanation/epistemic_discipline.md sha256:d8fb1d145cba -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](epistemic_discipline.md)
@@ -68,7 +68,7 @@ Comparison artifacts are in iCloud `health/shadow_ab/`.
 - **Semantic guardrail tests** on generated text (AP-grep + golden-set
   with a numeric threshold) — only deterministic wiring tests exist
   (`tests/unit/test_epistemic_skill.py`, `check_contracts`).
-- Surfaces `_build_diff_prompt` (the "what changed" section), `_run_alert_review`,
+- Surfaces `_build_diff_prompt` (the "what changed" section),
   individual consilium specialists — still on baseline prompts.
 - Hypotheses (`cbcr_hypothesis`) are intentionally NOT touched: they already have their own
   discipline (`compute_structural_confidence`, `CRITIQUE_SYSTEM`, the CBCR manifest).

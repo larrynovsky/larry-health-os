@@ -1,0 +1,88 @@
+{
+  "id": "gad7",
+  "name": "GAD-7 — Generalized Anxiety Disorder",
+  "title_ru": "Тревога (GAD-7)",
+  "version": "v1.0_official_ru",
+  "source": "Pfizer PHQ Screeners — официальный перевод «Russian for Russia» (Spitzer, Williams, Kroenke; образовательный грант Pfizer Inc.; «Воспроизведение, перевод, показ и распространение разрешены»). Копия: https://www.ecfs.eu/sites/default/files/general-content-files/working-groups/Mental%20Health/GAD7_Russian%20for%20Russia.pdf, sha256 c8a7ac7f911ca1930d56b556abc88b7ed6443a7b0bb61a84ddf041895e6199a9, снято 2026-12-27",
+  "validation_status": "official_translation_ru",
+  "cadence_days": 30,
+  "cadence_offset_days": 0,
+  "recall_period": "past_14_days",
+  "response_scale": {
+    "min": 0,
+    "max": 3,
+    "labels": {
+      "0": "Ни разу",
+      "1": "Несколько дней",
+      "2": "Более недели",
+      "3": "Почти каждый день"
+    }
+  },
+  "items": [
+    {
+      "id": "q1",
+      "text": "Вы нервничали, тревожились или испытывали сильный стресс",
+      "subscale": "total"
+    },
+    {
+      "id": "q2",
+      "text": "Вы были неспособны успокоиться или контролировать свое волнение",
+      "subscale": "total"
+    },
+    {
+      "id": "q3",
+      "text": "Вы слишком сильно волновались по различным поводам",
+      "subscale": "total"
+    },
+    {
+      "id": "q4",
+      "text": "Вам было трудно расслабиться",
+      "subscale": "total"
+    },
+    {
+      "id": "q5",
+      "text": "Вы были настолько суетливы, что Вам было тяжело усидеть на месте",
+      "subscale": "total"
+    },
+    {
+      "id": "q6",
+      "text": "Вы легко злились или раздражались",
+      "subscale": "total"
+    },
+    {
+      "id": "q7",
+      "text": "Вы испытывали страх, словно должно произойти нечто ужасное",
+      "subscale": "total"
+    }
+  ],
+  "subscales": [
+    {
+      "id": "total",
+      "items": [
+        "q1",
+        "q2",
+        "q3",
+        "q4",
+        "q5",
+        "q6",
+        "q7"
+      ],
+      "direction": "symptom_higher_worse",
+      "label_ru": "итог"
+    }
+  ],
+  "scoring_formula": "total = sum(q1..q7), 0–21; 0–4 минимальная, 5–9 лёгкая, 10–14 умеренная, 15–21 тяжёлая",
+  "thresholds": {
+    "mild": 5,
+    "moderate": 10,
+    "severe": 15
+  },
+  "threshold_labels_ru": {
+    "below": "минимальная выраженность",
+    "mild": "лёгкая",
+    "moderate": "умеренная",
+    "severe": "тяжёлая"
+  },
+  "shadow_rules": [],
+  "wording_version_hash": "gad7_official_ru_2026-12-27"
+}

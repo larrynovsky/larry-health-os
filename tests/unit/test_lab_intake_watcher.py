@@ -851,3 +851,20 @@ def test_zero_rows_queues_question_and_fault_once_without_db(
     w.process_once(); w.process_once()  # state reloaded from disk, not just the same dict
     assert (faults, questions, messages) == before
     assert str(f) in w._load_state()["outcome_told"]
+
+
+def test_review_link_opens_this_persons_dashboard():
+    """Панель человека видит только его базу: порт ссылки — из env службы, а у плиста
+    партнёрского приёма он тот же, что у партнёрской панели (27.12: ссылка вела на :8001)."""
+    import plistlib
+    from pathlib import Path
+    import subprocess
+    import sys
+    root = Path(__file__).resolve().parents[2]
+    code = "import lab_intake_watcher as w; print(w.DASHBOARD_URL)"
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True,
+                         env={**os.environ, "DASHBOARD_PORT": "8002"})
+    assert out.stdout.strip().endswith(":8002"), out.stderr[-500:]
+    ports = {svc: plistlib.loads((root / "launchd" / f"com.larry.health.{svc}.partner.plist").read_bytes())
+             ["EnvironmentVariables"].get("DASHBOARD_PORT") for svc in ("dashboard", "lab-intake")}
+    assert ports["dashboard"] and ports["dashboard"] == ports["lab-intake"]

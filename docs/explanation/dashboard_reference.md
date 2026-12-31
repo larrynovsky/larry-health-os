@@ -29,10 +29,11 @@ Reference-документ: факты без обоснований. Обосн
 
 | Path | Шаблон | Источник данных |
 |---|---|---|
-| `/` | `home.html` | «С чего начать»: `getting_started.board()` — состояние 17 возможностей из данных тенанта, каталог `methodology/getting_started.yaml` (с 02.10.2026); ниже свёрнуты counts из 11 таблиц; weekday/today_meta, epigraph из `patient_profile.identity.epigraph` |
+| `/` | `home.html` | «С чего начать»: `getting_started.board()` — состояние 17 возможностей из данных тенанта, каталог `methodology/getting_started.yaml` (с 02.10.2026); ниже свёрнуты counts из 12 таблиц; weekday/today_meta, epigraph из `patient_profile.identity.epigraph` |
 | `/profile` | `profile.html` | `patient_profile` сгруппирован по `category` |
 | `/hypotheses` | `hypotheses.html` | `memory WHERE category='hypothesis'`, JSON-payload в `value` |
 | `/protocols` | `protocols.html` | `protocols`, sorted `status DESC, created_at DESC` |
+| `/goals` | `goals.html` | `goal_view.goals_page()` — цели, идущая и прошлые пробы; только показ, средних за идущую пробу нет |
 | `/tasks` | `tasks.html` | `tasks WHERE status IN (open, snoozed, answered)` |
 | `/problems` | `problems.html` | `problem_list`, sorted active→watch→other |
 | `/labs` | `labs.html` | `lab_results` — latest per test + recent 50 |
@@ -43,7 +44,7 @@ Reference-документ: факты без обоснований. Обосн
 
 - `base.html` — shell (header + sidebar + content + footer), включает `sidebar.html`
 - `sidebar.html` — partial с 4 группами: «сегодня · управляю · слушаю · справочник». Активный пункт по `request.url.path.startswith(...)`
-- 13 page-templates выше extends `base.html`
+- 14 page-templates выше extends `base.html`
 
 ## Дизайн-система Toscana
 
@@ -90,6 +91,7 @@ Globals:
 | `patient_profile` | KV-факты о пациенте | `/profile`, `epigraph` на `/` |
 | `memory (category='hypothesis')` | гипотезы | `/hypotheses` |
 | `protocols` | поведенческие протоколы | `/protocols` |
+| `goals`, `goal_trials` | цели и пробы | `/goals` |
 | `tasks` | задачи (от агента / вручную) | `/tasks` |
 | `problem_list` | активные проблемы | `/problems` |
 | `periods` | клинические фазы | `/events` (timeline) |

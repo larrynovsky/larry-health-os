@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Цели — Health OS{% endblock %}
+{% set page_name = "цели" %}
+
+{% block header %}
+<div class="shell-title-block">
+  <h1>Цели</h1>
+  <p class="shell-subtitle">желания, которые бот проверяет пробами</p>
+</div>
+{% endblock %}
+
+{% set goal_status = {"new": "бот подбирает цель", "proposed": "ждёт твоего ответа", "active": "в работе", "paused": "на паузе", "reached": "достигнута", "closed": "закрыта"} %}
+{% set trial_status = {"proposed": "предложена", "doctor": "ждёт ответа врача", "running": "идёт", "returning": "возврат к прежнему", "answering": "ждёт твоего ответа", "declined": "отклонена", "stopped": "остановлена", "stalled": "не набрала ночей"} %}
+{% set verdicts = {"helped": "помогло", "no": "не помогло", "worse": "стало хуже", "unclear": "неясно"} %}
+
+{% macro why(item) %}
+<details>
+  <summary>На чём основано</summary>
+  <p class="card-description">{{ item.why }}</p>
+  <ul>{% for e in item.evidence %}<li>{{ e }}</li>{% endfor %}</ul>
+  {% if item.articles %}
+  <ul>{% for a in item.articles %}<li><a class="card-link" href="https://pubmed.ncbi.nlm.nih.gov/{{ a.pmid }}/" rel="noreferrer">{{ a.title }}</a> ({{ a.year }})</li>{% endfor %}</ul>
+  {% endif %}
+</details>
+{% endmacro %}
+
+{% macro trial_card(t) %}
+<article class="card {% if t.status in ('running', 'returning') %}card--active{% elif t.status in ('proposed', 'doctor', 'answering') %}card--action{% endif %}" id="trial-{{ t.id }}">
+  <div class="card-head">
+    <div class="card-meta">проба № {{ t.id }}{% if t.started_on %} · с {{ t.started_on }}{% endif %}{% if t.ended_at %} · до {{ t.ended_at[:10] }}{% endif %}</div>
+    <div class="card-chips">
+      <span class="chip {% if t.status in ('running', 'returning') or t.verdict == 'helped' %}chip--active{% elif t.verdict == 'worse' %}chip--warning{% else %}chip--outline{% endif %}">{{ verdicts[t.verdict] if t.verdict else trial_status[t.status] }}</span>
+      {% if t.kept %}<span class="chip chip--outline">оставлено насовсем</span>{% endif %}
+    </div>
+  </div>
+  <h3 class="card-title">{{ t.title }}</h3>
+  {% for line in t.result %}<p class="card-description">{{ line }}</p>{% endfor %}
+  {% if t.done is not none %}
+  <p class="card-description">
+    <progress max="{{ t.nights }}" value="{{ t.done }}" aria-label="засчитано ночей"></progress>
+    засчитано ночей: {{ t.done }} из {{ t.nights }}{% if t.status == 'returning' %} (без пробы){% endif %}; итог не раньше {{ t.end }}
+  </p>
+  <p class="card-description card-description--muted">Средние за время пробы появятся вместе с итогом: увиденная раньше времени цифра сама влияет на сон и ответы.</p>
+  {% endif %}
+  {% if not t.verdict %}
+  <dl class="card-fields">
+    <dt>что делать</dt><dd>{{ t.behavior }}</dd>
+    <dt>как часто</dt><dd>{{ t.frequency }}</dd>
+    <dt>успех</dt><dd>сдвиг от {{ t.success }}</dd>
+    <dt>ночи</dt><dd>{{ t.nights }} с пробой{% if t.with_return %}, потом {{ t.nights }} без неё{% endif %}{% if t.lag_nights %}; первые {{ t.lag_nights }} каждого отрезка не считаются{% endif %}</dd>
+    <dt>стоп, если</dt><dd>{{ t.watch }}</dd>
+  </dl>
+  {% endif %}
+  {{ why(t) }}
+</article>
+{% endmacro %}
+
+{% macro goal_card(g) %}
+<article class="card" id="goal-{{ g.id }}">
+  <div class="card-head">
+    <div class="card-meta">цель № {{ g.id }} · <time>{{ g.created_at[:10] }}</time></div>
+    <div class="card-chips"><span class="chip {% if g.status in ('active', 'reached') %}chip--active{% else %}chip--outline{% endif %}">{{ goal_status[g.status] }}</span></div>
+  </div>
+  <h3 class="card-title">{{ g.wish }}</h3>
+  {% if g.label %}
+  <dl class="card-fields">
+    <dt>показатель</dt><dd>{{ g.label }}</dd>
+    <dt>цель, в среднем</dt><dd>{{ g.target }}</dd>
+    <dt>было при постановке</dt><dd>{{ g.start }}</dd>
+  </dl>
+  {{ why(g) }}
+  {% endif %}
+</article>
+{% if g.current %}{{ trial_card(g.current) }}{% endif %}
+{% if g.past %}
+<div class="caption">прошлые пробы ({{ g.past | length }})</div>
+{% for t in g.past | reverse %}{{ trial_card(t) }}{% endfor %}
+{% endif %}
+{% endmacro %}
+
+{% block content %}
+{% if not enabled %}
+<p class="card-description">Цели на этой установке выключены. Как включить — в инструкции «Поставить цель и провести пробу».</p>
+{% elif not current %}
+<p class="card-description">Целей сейчас нет. Напиши боту <code>/goal</code> и своими словами, чего хочется.</p>
+{% else %}
+<p class="card-description card-description--muted">Начать, остановить или закрыть можно в боте: <code>/goal</code>.</p>
+{% endif %}
+
+{% for g in current %}{{ goal_card(g) }}{% endfor %}
+
+{% if past %}
+<div class="caption">законченные цели ({{ past | length }})</div>
+{% for g in past | reverse %}{{ goal_card(g) }}{% endfor %}
+{% endif %}
+{% endblock %}

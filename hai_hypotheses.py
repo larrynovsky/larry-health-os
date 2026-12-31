@@ -29,7 +29,9 @@ def save_hypothesis(observation: str, mechanism: str, prediction: str,
                     forecast: list | None = None,
                     no_forecast_reason: str | None = None) -> int:
     """
-    Сохраняет гипотезу в memory (category='hypothesis').
+    Сохраняет гипотезу в memory. Придуманная машиной рождается черновиком: гипотезой её
+    сделает hypothesis_factors.advance_drafts, когда каждый названный в ней фактор образа жизни
+    известен или спрошен (решение владельца 27.12). Со слов человека — сразу category='hypothesis'.
     trigger_subtype (W5E-4): для proactive specialist review — 'cardiology'/'sleep_coach'/...
     Возвращает id записи в memory.
     """
@@ -57,8 +59,9 @@ def save_hypothesis(observation: str, mechanism: str, prediction: str,
             payload["no_forecast_reason"] = str(no_forecast_reason)[:300]
     key_suffix = f"_{trigger_subtype}" if trigger_subtype else ""
     key = f"hyp_{get_today()}_{trigger}{key_suffix}_{observation[:30].replace(' ','_')}"
+    import hypothesis_factors
     hyp_id = db.save_memory(
-        category   = "hypothesis",
+        category   = "hypothesis" if trigger in hypothesis_factors.FROM_PERSON else hypothesis_factors.DRAFT,
         key        = key,
         value      = _json.dumps(payload, ensure_ascii=False),
         confidence = 0.5,
@@ -72,7 +75,7 @@ def save_hypothesis(observation: str, mechanism: str, prediction: str,
         }.get(trigger, "manual"),
     )
     # Notify перенесён в generate_hypothesis_from_* (W5F-2): теперь использует
-    # patient_view из cbcr_dict через _notify_patient_view. save_hypothesis оставляем
+    # patient_view из cbcr_dict через notify_patient_view. save_hypothesis оставляем
     # backward-compatible с legacy callers — без notification отсюда.
     return hyp_id
 
@@ -244,9 +247,9 @@ def generate_hypothesis_from_drift(drifts: list[dict],
         # W5F-3: patient-friendly Telegram уведомление при needs_specialist
         if flat["resolution_type"] == "needs_specialist":
             try:
-                _notify_patient_view(hyp_id, cbcr_dict, trigger_label="drift")
+                notify_patient_view(hyp_id, cbcr_dict, trigger_label="drift")
             except Exception as e:
-                log.warning(f"_notify_patient_view failed for {hyp_id}: {e}")
+                log.warning(f"notify_patient_view failed for {hyp_id}: {e}")
 
     return saved_ids
 
@@ -422,7 +425,7 @@ def _notify_specialist(text: str, reply_markup=None):
     """Fire-and-forget Telegram уведомление (legacy простой текст).
 
     W5F-2: убрано [:200] truncation. Telegram держит до 4096 chars.
-    Для богатого формата используй _notify_patient_view().
+    Для богатого формата используй notify_patient_view().
     """
     import os, urllib.request, urllib.parse
     from pathlib import Path
@@ -443,7 +446,7 @@ def _notify_specialist(text: str, reply_markup=None):
         log.warning(f"_notify_specialist: {e}")
 
 
-def _notify_patient_view(memory_id: int, cbcr_dict: dict, trigger_label: str = "drift"):
+def notify_patient_view(memory_id: int, cbcr_dict: dict, trigger_label: str = "drift"):
     """W5F-2: patient-friendly Telegram-уведомление о гипотезе.
 
     Формирует структурированный текст из patient_view + кнопка запроса для врача.
@@ -768,8 +771,8 @@ def generate_hypothesis_from_correlation(
         # W5F-3: patient-friendly Telegram уведомление при needs_specialist
         if flat["resolution_type"] == "needs_specialist":
             try:
-                _notify_patient_view(hyp_id, cbcr_dict, trigger_label="correlation_drift")
+                notify_patient_view(hyp_id, cbcr_dict, trigger_label="correlation_drift")
             except Exception as e:
-                log.warning(f"_notify_patient_view failed for {hyp_id}: {e}")
+                log.warning(f"notify_patient_view failed for {hyp_id}: {e}")
 
     return saved_ids

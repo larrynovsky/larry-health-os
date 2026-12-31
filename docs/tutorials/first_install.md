@@ -1,4 +1,4 @@
-<!-- install-provenance: sha256:9e80aa681225 -->
+<!-- install-provenance: sha256:5dc6ddef3e91 -->
 [English](first_install.en.md) · **Русский**
 
 # Первая установка Larry Health OS

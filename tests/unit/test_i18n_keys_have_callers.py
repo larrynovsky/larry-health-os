@@ -13,7 +13,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-DYNAMIC: dict[str, str] = {}   # ключ → где и как он собирается
+DYNAMIC: dict[str, str] = {   # ключ → где и как он собирается
+    "assessment.safety.self_harm": "methodology/instruments/screening/phq9.json, on_answer.message → assessment_dialog._on_answer",
+}
 
 
 def _code() -> str:

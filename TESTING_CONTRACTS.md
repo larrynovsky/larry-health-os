@@ -114,7 +114,7 @@ oura_freshness_check и лаб-конвейер 2026-06-30). Актуальны�
 
 <!-- BEGIN AUTOGEN: integrity-sensors (gen_testing_contracts.py) -->
 
-### Реестр датчиков целостности (203 шт., генерируется)
+### Реестр датчиков целостности (208 шт., генерируется)
 
 > Источник: `integrity_tests.py`. Таблица построена из AST — не редактировать руками, менять код. launchd 07:50 → triage 08:00.
 
@@ -131,6 +131,7 @@ oura_freshness_check и лаб-конвейер 2026-06-30). Актуальны�
 | протоколы исполнимы и пересматриваются | `check_protocols_actionable` | Действующий протокол обязан нести поведение и дату пересмотра (нить assistant-loop, 10.11): |
 | оценщик прогнозов протоколов жив | `check_protocol_scoring_alive` | Прогнозы протоколов оценивает код раз в неделю (check_hypothesis_evaluations). Если оценщик |
 | карточки новых протоколов доставлены | `check_protocol_fit_cards_delivered` | Карточка нового протокола придержана до ответа ассистента (protocol-fit). Если её не отправили |
+| черновики гипотез не застревают | `check_hypothesis_drafts_move` | Гипотеза-черновик ждёт только ответа человека (hypothesis_factors). Ничего не ждёт, а не начата |
 | задачи читаются (open + overdue) | `check_tasks_pipeline` | — |
 | <dynamic> | `check_lab_task_pairs` | Conflicting or duplicate open lab requests need reconciliation, not auto-close. |
 | активность задач за 14 дней | `check_recent_task_activity` | — |
@@ -281,7 +282,10 @@ oura_freshness_check и лаб-конвейер 2026-06-30). Актуальны�
 | У справочника PGS есть живой писатель | `check_reference_has_writer` | Докачка справочника PGS жива: последний прогон, оставивший кандидатов, сменился |
 | Логи вне конфига ротации | `check_logs_all_listed` | Слепое пятно ротации: лог РАСТЁТ, а в конфиге ротации его нет. |
 | Мост почты агентов жив | `check_agent_mail_bridge_alive` | Bridge heartbeat must be readable and no older than ten minutes. |
+| Сторож DevOps-агента жив | `check_devops_desk_alive` | Сторож DevOps-агента (devops_desk, хост) прошёл за последние два часа. Нет отметки — его здесь не ставили. |
 | Письма агентов подтверждены | `check_agent_mail_unacked` | A letter may not wait for its owner/ack for more than thirty minutes. |
+| Решения ассистента по делам приняты | `check_task_decision_misses` | Решения ассистента по делам, которые health не принял (task_route, решение владельца 30.12). |
+| пробы целей не застряли | `check_goal_trials_moving` | Пробы целей идут (goal_trials): сообщение ушло, предложение вышло, набранный отрезок закрыт. |
 | Сигналы ассистенту выполняются | `check_agent_signals_ran` | Enabled assistant channel must complete a daily pass within its configured SLA. |
 | Очередь отчётов о сбоях разбирается | `check_bug_outbox_drains` | Очередь отчётов /bug разбирается (нить bug-report, 19.10). |
 | Сбои бота и служб за сутки | `check_fault_journal` | Решение владельца 2026-09-28: сбои идут в ночной цикл, не в Telegram. |
@@ -292,6 +296,7 @@ oura_freshness_check и лаб-конвейер 2026-06-30). Актуальны�
 | Конструкторы Anthropic мимо llm_client не множатся | `check_llm_direct_constructors` | Клиент Anthropic конструируется ТОЛЬКО в llm_client — там гард секретов стоит по конструкции. |
 | Блокировки LLM-гарда видны в отчёте | `check_llm_guard_blocks_reported` | Блокировки гарда не молчат: счётчик за сутки виден человеку. |
 | модели цепочек: думание замерено | `check_chain_models_thinking_known` | WARN: модель живой цепочки роли без замеренного поведения думания (15.10). |
+| ответы модели не обрезаны по лимиту | `check_answers_cut_by_limit` | WARN: задача за неделю дважды и чаще получила ответ, обрезанный по лимиту длины (27.12). |
 | Корреляции в отчётах обоснованы (UC-B-09) | `check_correlations_grounded` | UC-B-09: каждое `r=0.X` в свежих отчётах агентов подтверждено ПРИНЯТОЙ верой. |
 | UC-B-09: ратчет журнала необоснованных корреляций | `check_ungrounded_corr_ratchet` | ЧИТАТЕЛЬ журнала — читает СОДЕРЖИМОЕ, а не длину. |
 | UC-B-09: производители корреляций объявлены | `check_correlation_producers_declared` | WARN: КТО в периметре считает корреляцию — объявлен либо находка. |

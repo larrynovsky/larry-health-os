@@ -65,7 +65,7 @@ baseline vs disciplined. Disciplined-версии привязывают N и у
 - **Семантические guardrail-тесты** на сгенерированном тексте (AP-grep + golden-set
   с численным порогом) — есть только детерминированные тесты проводки
   (`tests/unit/test_epistemic_skill.py`, `check_contracts`).
-- Поверхности `_build_diff_prompt` (секция «что изменилось»), `_run_alert_review`,
+- Поверхности `_build_diff_prompt` (секция «что изменилось»),
   отдельные специалисты консилиума — пока на baseline-промпте.
 - Гипотезы (`cbcr_hypothesis`) намеренно НЕ трогаются: там уже есть собственная
   дисциплина (`compute_structural_confidence`, `CRITIQUE_SYSTEM`, манифест CBCR).

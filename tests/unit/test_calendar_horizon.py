@@ -16,6 +16,13 @@ import _time_inject
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.fixture(autouse=True)
+def _calendar_path_only(monkeypatch):
+    """Предмет файла — путь календаря. Без этой подмены поездки брались бы из снимка консьержа
+    в базе, на которой идёт прогон (30.12: снимок владельца на стейджинге дал 7 красных)."""
+    monkeypatch.setattr(cc, "_snapshot_travel", lambda: None)
+
 NOW = "2032-11-18T08:00"
 
 

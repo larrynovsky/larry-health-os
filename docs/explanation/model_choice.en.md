@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/model_choice.md sha256:93be1b9636c7 -->
+<!-- translation-of: docs/explanation/model_choice.md sha256:5b13dd63e12d -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](model_choice.md)
@@ -7,9 +7,9 @@
 
 ## What Changed
 
-The meaning did not change; the page was regenerated.
+A weekly count of waste was added: how much model spending went for nothing (see "Waste").
 
-**Updated:** 2026-11-08
+**Updated:** 2026-12-29
 
 
 ## Why It Exists
@@ -53,6 +53,12 @@ Everything described above holds — in the sense that it has been verified and 
 **Name in context: the ratchet sees keys, not the full profile.** The protection against transmitting a name works like this: the system checks whether code accesses the name field by key. This means that if a profile is passed into a prompt in full — that path is caught only by a behavior test, and only for those builders listed in it. Beyond that list there is no guarantee. In addition, a name inside the document itself — a lab form, a discharge summary — and in the person's own words in the chat is still visible to the model. The rule applies to what the system assembles, not to the content of documents. Verified on the owner's database after deploy `7b4aa4c`: in the brief, GP header, reviewer, lifestyle profile, and consilium package — zero matches with name or date of birth. In chat context, two matches were found — both in calendar event titles, meaning in content.
 
 These limits are not fine print. This is what the system knows about itself and states directly.
+
+## Waste
+
+Spending breaks quietly too. In autumn 2026 two nightly jobs asked the model the same thing every night, and it was the owner who noticed, from the bill. Now every call in the log carries a fingerprint of its question, and once a week `api_waste` counts three kinds of waste: a question that already has an answer, an answer cut short by the length limit, and a run that failed and produced nothing. The line arrives in the Monday digest. The goal is to see errors, not to save.
+
+What the count does not see: a complete answer that went nowhere is noticed only inside a consultation, the monthly consilium and a hypothesis review.
 
 ## Where This Lives in the System
 

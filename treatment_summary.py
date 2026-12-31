@@ -130,12 +130,18 @@ def build_treatment_summary() -> dict:
         def _fmt_taking(m):
             extra = ", ".join(x for x in (m.get("dosage"), m.get("frequency")) if x)
             return m.get("name") + (f" ({extra})" if extra else "")
-        text_blocks.append("принимает" + ": " + "; ".join(_fmt_taking(m) for m in taking))
-        for m in taking:
-            lines.append({"episode": "принимает", "problem_id": m.get("indication_problem_id"),
-                          "regimen": m.get("name"), "modality": m.get("modality"),
-                          "intent": None, "cycles": None,
-                          "start_date": m.get("start_date"), "end_date": m.get("end_date")})
+        # Остановленное названо остановленным, а не выброшено: 27.12 добавки со status=discontinued
+        # шли консилиуму как «принимает»; молчание же прочли бы как «не пробовал».
+        for header, group in (
+                ("принимает", [m for m in taking if m.get("status") == "active"]),
+                ("сейчас не принимает, остановлено", [m for m in taking if m.get("status") != "active"])):
+            if group:
+                text_blocks.append(header + ": " + "; ".join(_fmt_taking(m) for m in group))
+            for m in group:
+                lines.append({"episode": header, "problem_id": m.get("indication_problem_id"),
+                              "regimen": m.get("name"), "modality": m.get("modality"),
+                              "intent": None, "cycles": None,
+                              "start_date": m.get("start_date"), "end_date": m.get("end_date")})
 
     chemo_total = sum(
         int(m.get("cycles_completed") or 0)

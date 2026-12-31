@@ -399,7 +399,20 @@ _lock_drop
 # этот скрипт. Гоняем ИЗ ДЕРЕВА НИТИ — test_on_studio.sh рсинкает то дерево, из
 # которого запущен, и после ребейза это и есть будущее дерево main.
 echo "▶ полный прогон на Studio — ОДИН раз, на том дереве, что уедет"
-if ! ( cd "$TREE" && ./scripts/test_on_studio.sh ) 8>&- 9>&-; then
+# Прогон живёт на Studio сам (27.12, нить modem-close): обрыв связи, сон MacBook и смерть этой
+# сессии его не трогают. Ключ — хеш дерева ветки: повтор закрытия того же дерева находит свой прогон
+# и забирает итог; сдвинулся main — дерево другое, ключ другой, прогон новый (§12 цел).
+RUN_RC=0
+( cd "$TREE" && STAND_RUN_KEY="$(git rev-parse 'HEAD^{tree}')" ./scripts/test_on_studio.sh ) 8>&- 9>&- || RUN_RC=$?
+if ((RUN_RC == 75)); then
+    # Не красный: вердикта нет вовсе, поэтому и THREAD_FINISH_ACCEPT_RED здесь не действует.
+    echo "" >&2
+    echo "⛔ связь со Studio потеряна — вердикта прогона нет. Ничего не слито и не задеплоено." >&2
+    echo "   Когда связь вернётся, повтори: scripts/thread_finish.sh $SLUG" >&2
+    echo "   Начатый прогон продолжается на Studio, повтор заберёт его итог." >&2
+    exit 17
+fi
+if ((RUN_RC != 0)); then
     if [[ -z "${THREAD_FINISH_ACCEPT_RED:-}" ]]; then
         echo "" >&2
         echo "⛔ полный прогон красный — не сливаю и не деплою." >&2
@@ -580,7 +593,8 @@ fi
 
 echo "▶ деплой (при слиянии git не зовёт post-commit — зовём сами)"
 # `9>&-`: деплой рестартит службы — ни один его потомок не должен унести замок.
-if ! "$MAIN_TREE/scripts/git-hooks/post-commit-macbook" 9>&- 8>&-; then
+# Слияние уже в main, поэтому при плохой связи push повторяем дольше обычного коммита (~5 минут).
+if ! DEPLOY_PUSH_TRIES="${DEPLOY_PUSH_TRIES:-12}" "$MAIN_TREE/scripts/git-hooks/post-commit-macbook" 9>&- 8>&-; then
     echo "⚠️  деплой вернул ошибку — дерево нити НЕ убираю, работа на месте" >&2
     exit 7
 fi
@@ -622,8 +636,9 @@ _finish_cleanup() {
     trap '' INT TERM HUP
     trap - EXIT
     if ((rc != 0)) && [[ -n "${FINISH_PID:-}" ]]; then
-        # TERM reaches test_on_studio AND its blocking ssh/tee, allowing its EXIT
-        # cleanup to stop .run.pid remotely. Never signal the caller's group.
+        # TERM reaches test_on_studio AND its blocking ssh. A run already started on
+        # Studio is left alone on purpose: the next close of the same tree picks it up,
+        # a close of another tree stops it. Never signal the caller's group.
         kill -TERM -- "-$FINISH_PID" 2>/dev/null || : # group may already be gone
         local attempt
         for ((attempt=0; attempt<75; attempt++)); do

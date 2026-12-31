@@ -1,0 +1,73 @@
+{
+  "module": "devops_desk",
+  "public": [
+    "run",
+    "close_item",
+    "wait_item",
+    "show",
+    "owner_decides",
+    "desk_policy",
+    "agent_name",
+    "main"
+  ],
+  "depends_on": [
+    {
+      "module": "notify",
+      "uses": [
+        "notify_operator",
+        "DESK_OUTBOX",
+        "DESK_STATUS"
+      ],
+      "why": "имена журнала и отметки — одни на писателя и читателя; строка владельцу",
+      "legacy": "у notify нет сайдкара — легаси вне периметра §15"
+    },
+    {
+      "module": "parked_decisions",
+      "uses": [
+        "record_decision(by='fixed')",
+        "формат стора: status, kind, summary, decision"
+      ],
+      "why": "закрыть карточку результатом; стол читается как файл из контейнера",
+      "legacy": "у parked_decisions нет сайдкара — легаси вне периметра §15"
+    },
+    {
+      "module": "infra_config",
+      "uses": [
+        "DEVOPS_AGENT"
+      ],
+      "why": "имя агента — данные установки",
+      "legacy": "у infra_config нет сайдкара — легаси-seam окружения вне периметра §15"
+    },
+    {
+      "module": "owner_nag",
+      "uses": [
+        "HOME_TZ"
+      ],
+      "why": "часы, когда владельцу можно писать",
+      "legacy": "у owner_nag нет сайдкара — легаси вне периметра §15"
+    },
+    {
+      "module": "infra:agent_post/post.py",
+      "uses": [
+        "alert <вид>",
+        "таблица alerts: at, sent, resolved, text"
+      ],
+      "why": "отправка — командой договора; команды «что с моей тревогой» у почтамта нет, поэтому ответ читается из его учёта только на чтение",
+      "legacy": "чужой репозиторий (~/Projects/infra); сменится таблица — проход скажет «учёт не прочитан», и владелец получит строку"
+    }
+  ],
+  "disposability": {
+    "verdict": "disposable",
+    "items": {
+      "D1": "один домен — довести техническое сообщение до DevOps-агента и не потерять. Верность починки не судит, код не чинит.",
+      "D2": "run() — проход; close_item/wait_item/show — команды агента; owner_decides/desk_policy — граница «решает владелец» для недельной сводки; прочее приватное.",
+      "D3": "внешний мир — семь функций (_read_cards, _read_outbox, _post_alert, _alert_rows, _tell_owner, _write_status, _resolve_card); в тестах подменены они.",
+      "D4": "~400 строк с докстрингом: треть — внешний мир, треть — проход, остальное — письма и команды.",
+      "D5": "tests/unit/test_devops_desk.py; мутации — plans/mutate_devops_desk_2026-12-27.py.",
+      "D6": "общие инварианты: ответ агента не равен результату; «не прочитано» не равно «пусто»; без живой отметки notify.technical возвращается на прежний путь."
+    },
+    "rationale": "Переписывается по контракту и тестам: состояние — один JSON, правила — сроки из methodology/devops_desk.json.",
+    "date": "2026-12-27",
+    "oracle": "tests/unit/test_devops_desk.py"
+  }
+}

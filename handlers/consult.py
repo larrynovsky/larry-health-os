@@ -39,6 +39,17 @@ log = logging.getLogger(__name__)
 # ConversationHandler state
 CONSULTING = 1
 ASKING = 2
+NO_QUESTION = "Общая консультация по текущему состоянию."
+
+
+async def _remember(text: str, answer: str = ""):
+    """Слова человека — в память сразу: разговор кончается и командой, и тишиной, и перезапуском бота."""
+    import hypothesis_factors
+    try:
+        await asyncio.to_thread(hypothesis_factors.remember_said, text, answer)
+    except Exception as e:  # noqa: BLE001 — консультация важнее; сбой уходит в инженерную очередь
+        log.exception("consult: слова человека не сохранены")
+        await notify.afault(f"handlers/consult.py: words not saved: {type(e).__name__}", person_key=None)
 
 
 async def cmd_consult(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -47,7 +58,7 @@ async def cmd_consult(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_message = (
         raw.split(None, 1)[1].strip()
         if len(raw.split(None, 1)) > 1
-        else "Общая консультация по текущему состоянию."
+        else NO_QUESTION
     )
     return await _start_consult(update.message, context, user_message)
 
@@ -60,6 +71,8 @@ async def _start_consult(message, context, user_message):
     await send_md(message.reply_text, text=ack)
     await asyncio.to_thread(refresh_data)
 
+    if user_message != NO_QUESTION:
+        await _remember(user_message)
     import wellally_consult as mdt
     from wellally_consult import ConsultationSession
 
@@ -109,6 +122,7 @@ async def cmd_consult_continue(update: Update, context: ContextTypes.DEFAULT_TYP
                                         reply_markup=consult_keyboard("cs_new"))
         return ConversationHandler.END
     await update.message.reply_text(i18n.t("consult.reply.next_round"))
+    await _remember(user_message, session.rounds[-1].coordinator_response if session.rounds else "")
     await asyncio.to_thread(refresh_data)
     import wellally_consult as mdt
     try:

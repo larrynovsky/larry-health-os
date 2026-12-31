@@ -162,7 +162,7 @@ def main() -> int:
         state.unlink(missing_ok=True)   # совпало — вернувшееся расхождение снова придёт сразу
     elif _should_send(text, state, time.time()):
         import notify
-        notify.notify_operator(text)
+        notify.technical("pilot_shadow", text)
     return 1 if text else 0
 
 

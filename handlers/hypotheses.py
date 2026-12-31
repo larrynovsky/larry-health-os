@@ -40,11 +40,7 @@ async def _send_hypotheses(message):
         # Статус последнего консилиума
         outcome = db.get_hypothesis_outcome(h["memory_id"])
         if outcome:
-            verdict_ru = {
-                "confirmed": i18n.t("hypotheses.verdict.confirmed"),
-                "partial":   i18n.t("hypotheses.verdict.partial"),
-                "rejected":  i18n.t("hypotheses.verdict.rejected"),
-            }.get(outcome["verdict"], i18n.t("hypotheses.verdict.unknown"))
+            verdict_ru = fmt_label(outcome["verdict"], "hypotheses.verdict")
             conf     = outcome.get("confidence") or 0.0
             ev_date  = (outcome.get("evaluated_at") or "")[:10]
             unsent   = outcome.get("sent_at") is None

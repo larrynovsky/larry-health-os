@@ -643,11 +643,12 @@ def test_consult_continue_restores_from_db_when_no_user_data(tg):
 
     fake_session_dict = {"rounds": [{"q": "a"}]}
     fake_session = SimpleNamespace(
-        rounds=[{"q": "a"}],
+        rounds=[SimpleNamespace(coordinator_response="Ел ли ты утром?")],
         to_dict=lambda: fake_session_dict,
     )
 
-    with patch("handlers.consult.db.load_consultation_session",
+    with patch("hypothesis_factors.remember_said") as remember, \
+         patch("handlers.consult.db.load_consultation_session",
                return_value=fake_session_dict), \
          patch("wellally_consult.ConsultationSession.from_dict",
                return_value=fake_session), \
@@ -661,6 +662,7 @@ def test_consult_continue_restores_from_db_when_no_user_data(tg):
     assert result == CONSULTING
     # Session был восстановлен и сохранён в user_data
     assert ctx.user_data.get("consult_session") is fake_session
+    remember.assert_called_once_with("продолжи", "Ел ли ты утром?")
 
 
 def test_consult_end_clears_user_data_and_db():

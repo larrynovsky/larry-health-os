@@ -306,6 +306,14 @@ STALLED_DAYS = 6
 ЗДЕСЬ одним домом и сверяется с записью заказа тестом — ровно тем же приёмом, что
 SILENCE_DAYS выше: свод, доки и код не имеют права разъехаться в сроке."""
 
+STALLED_OPEN_MAX = 5
+"""Сколько вопросов «доделать или закрыть» лежит на столе разом; остальные ждут счётом.
+
+Замер 30.12: сторож молчал 90 ночей, и за это время встали 20 с лишним нитей. Звонок
+показывает семь строк — одна ночь такого долга вытеснила бы из него остальные решения
+владельца. Первыми идут стоящие дольше всех; ответил на одну — следующей ночью придёт
+следующая."""
+
 STALLED_EMAIL_WEEKDAY = 0
 """Понедельник. Письмо — РЕДКОЕ и читаемое целиком (граница почтового канала,
 docs/how-to/email_channel.md). Воскресенье занято дайджестом изменений в Telegram:
@@ -413,27 +421,36 @@ def _stalled_threads(today: date) -> dict:
     Письмо говорит о ПЕРЕМЕНЕ, а не о состоянии: поимённо — только те, чья карточка
     заведена сегодня; давно стоящие — одной строкой числом. Иначе четыре одинаковых имени
     неделя за неделей, и письмо перестают открывать (тот же banner-blindness, §13)."""
-    try:
-        import weekly_digest
-    except Exception as e:  # noqa: BLE001 — модуль недоступен: сказать вслух, не молчать
-        print(f"night_cycle: производитель застрявших нитей не запущен: {e!r}")
-        return {"stalled_seen": 0, "stalled_new": 0, "stalled_mailed": None, "stalled_retired": 0}
+    import weekly_digest      # недоступен — отказ производителя, его считает _run_producer
 
     index_md = _handoff_index_path()
     if not index_md.exists():
         print(f"night_cycle: указателя нитей нет ({index_md}) — производитель молчит",
               file=sys.stderr)
-        return {"stalled_seen": 0, "stalled_new": 0, "stalled_mailed": None, "stalled_retired": 0}
+        return {"stalled_seen": 0, "stalled_new": 0, "stalled_waiting": 0,
+                "stalled_mailed": None, "stalled_retired": 0}
     retired = _retire_closed_stalled(index_md, today)
     open_threads = _open_threads(index_md)
     last = weekly_digest.thread_last_activity(today)
-    fresh_named, aged = [], 0
-    for slug in sorted(open_threads):
+    stalled = []
+    for slug in open_threads:
         seen_on = last.get(slug)
         if seen_on is None or (today - seen_on).days <= STALLED_DAYS:
             continue                       # либо шевелится, либо git о ней не знает вовсе
+        rec = parked_decisions.get(f"{STALLED_GATE_PREFIX}{slug}") or {}
+        if rec.get("status") == "deferred":
+            continue                       # отложена владельцем: вернётся сама в срок, места не занимает
+        if rec.get("decided_by") == "owner" and rec.get("resolved_at") and (
+                today - date.fromisoformat(rec["resolved_at"])).days <= STALLED_DAYS:
+            continue                       # «добить» сказано на днях: переспрашивать рано
+        stalled.append((rec.get("status") != "open", -(today - seen_on).days, slug))
+    # Уже лежащие на столе — первыми (место занято ими), затем стоящие дольше всех.
+    stalled.sort()
+    waiting = len(stalled[STALLED_OPEN_MAX:])
+    fresh_named, aged = [], 0
+    for _new, neg_idle, slug in stalled[:STALLED_OPEN_MAX]:
         gate_id = f"{STALLED_GATE_PREFIX}{slug}"
-        idle = (today - seen_on).days
+        idle = -neg_idle
         already_open = parked_decisions.get(gate_id) is not None
         parked_decisions.park(
             gate_id, "owner_decision",
@@ -448,8 +465,8 @@ def _stalled_threads(today: date) -> dict:
     if today.weekday() == STALLED_EMAIL_WEEKDAY and (fresh_named or aged):
         body = [i18n.t("owner.card.stalled", work=_work_title(s), days=_days(d))
                 for s, d in fresh_named]
-        if aged:
-            body.append(i18n.t("owner.card.stalled_older", count=aged))
+        if aged + waiting:
+            body.append(i18n.t("owner.card.stalled_older", count=aged + waiting))
         try:
             import notify
             mailed = notify.email_owner(i18n.t("owner.card.stalled_subject"), "\n\n".join(body))
@@ -461,7 +478,8 @@ def _stalled_threads(today: date) -> dict:
             # провал обязан ЭТОТ код — вслух, в stderr, который читает stderr_watch.
             print(f"night_cycle: письмо о застрявших нитях НЕ ушло: {mailed!r}",
                   file=sys.stderr)
-    return {"stalled_seen": len(fresh_named) + aged, "stalled_new": len(fresh_named),
+    return {"stalled_seen": len(stalled), "stalled_new": len(fresh_named),
+            "stalled_waiting": waiting,
             "stalled_mailed": mailed, "stalled_retired": retired}
 
 
@@ -514,11 +532,7 @@ def _red_tests_to_repair() -> dict:
 
     ЧЕГО НЕ ЛОВИТ, вслух. Красное вне ночного набора (ручной прогон, монитор 07:50).
     Тест, красный через ночь (красный, зелёный, красный), карточкой не станет."""
-    try:
-        import agent_reports_db
-    except Exception as e:  # noqa: BLE001 — модуль недоступен: сказать вслух, не молчать
-        print(f"night_cycle: производитель красных тестов не запущен: {e!r}", file=sys.stderr)
-        return {"red_parked": None, "red_retired": None}
+    import agent_reports_db   # недоступен — отказ производителя, его считает _run_producer
 
     rows = agent_reports_db.get_agent_report("morning_test_summary", n=RED_STREAM_NIGHTS)
     import morning_test_summary as _mts
@@ -640,8 +654,9 @@ def _bug_reports_to_repair(now=None) -> dict:
     fresh = [r for r in reports if r["received_at"] > day_ago]
     if fresh:
         import notify
-        notify.weekly(f"Отчёты о сбоях от чужих установок за сутки: {len(fresh)}; "
-                      f"карточек в инженерной очереди по ним: {len(groups)}.")
+        notify.technical("bug_reports", f"Отчёты о сбоях от чужих установок за сутки: {len(fresh)}; "
+                         f"карточек в инженерной очереди по ним: {len(groups)}.",
+                         info=True, otherwise=notify.weekly)
     return {"bug_reports": len(reports), "bug_report_cards": len(groups), "bug_report_closed": closed}
 
 
@@ -668,6 +683,58 @@ def _after_fix(fault: dict, report_release: str, fixed_in: str) -> bool:
     return release_key(report_release) > fix
 
 
+PRODUCER_DOWN_PREFIX = "producer-down:"
+PRODUCER_DOWN_NIGHTS = 2
+"""Сколько ночей подряд отказа делают производителя находкой. Одна — обычный сбой ночи
+(тот же счёт, что RED_STREAM_NIGHTS). Повод — урок C-229: производитель застрявших нитей
+падал 90 ночей, отказ был строкой журнала, и её никто не судил."""
+
+
+def _run_producer(name: str, fn, on_error, down: dict) -> dict:
+    """Позвать производителя находок; его отказ цикл не роняет, но запоминается в `down`."""
+    try:
+        return fn()
+    except Exception as e:  # noqa: BLE001 — вслух, но не фатально; повтор судит _judge_producers
+        print(f"night_cycle: производитель «{name}» упал: {e!r}", file=sys.stderr)
+        down[name] = repr(e)
+        return on_error(e)
+
+
+def _previous_failures() -> dict:
+    """{производитель: {since, last, nights, error}} из прошлой квитанции цикла."""
+    try:
+        return json.loads(_heartbeat_path().read_text(encoding="utf-8")).get("producer_failures") or {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, AttributeError) as e:
+        print(f"night_cycle: прошлая квитанция не читается, счёт отказов с нуля: {e!r}", file=sys.stderr)
+        return {}
+
+
+def _judge_producers(down: dict, previous: dict, today: date) -> dict:
+    """Отказ PRODUCER_DOWN_NIGHTS ночей подряд → карточка инженерной очереди; ожил → снята.
+
+    Ночь считается по дате: второй проход за день счёт не двигает. Граница вслух: ловится
+    исключение, а не производитель, который отработал и соврал пустотой."""
+    streaks = {}
+    for name, error in down.items():
+        was = previous.get(name) or {}
+        nights = was.get("nights", 0) + (was.get("last") != today.isoformat())
+        streaks[name] = {"since": was.get("since") or today.isoformat(),
+                         "last": today.isoformat(), "nights": nights, "error": error}
+        if nights >= PRODUCER_DOWN_NIGHTS:
+            parked_decisions.park(
+                PRODUCER_DOWN_PREFIX + name, "dev_fix",
+                f"Производитель находок «{name}» в night_cycle падает {_nights(nights)} подряд, "
+                f"с {streaks[name]['since']}: {error}. Пока он падает, его находок нет. Найди причину "
+                "и почини; проверяй там, где цикл живёт (контейнер владельца), а не на MacBook.")
+    for g in parked_decisions.list_open(today):
+        if g["id"].startswith(PRODUCER_DOWN_PREFIX) and g["id"][len(PRODUCER_DOWN_PREFIX):] not in down:
+            parked_decisions.record_decision(
+                g["id"], f"снято: производитель отработал ({today.strftime('%d.%m.%Y')})", by="not_on_desk")
+    return streaks
+
+
 def run() -> dict:
     """Один проход цикла. Возвращает сводку {seen, parked, suppressed}."""
     seen = parked = suppressed = 0
@@ -679,7 +746,8 @@ def run() -> dict:
     lost = parked_decisions.memory_lost()
     if lost:
         summary = {"ran_at": get_now().isoformat(), "desk_memory_lost": list(lost),
-                   "seen": 0, "parked": 0, "suppressed": 0}
+                   "seen": 0, "parked": 0, "suppressed": 0,
+                   "producer_failures": _previous_failures()}
         _write_heartbeat(summary)
         return summary
     # Подметаем ДО парковки новых: рецидив, переоткрывший карточку сегодня, не
@@ -760,34 +828,33 @@ def run() -> dict:
                "warn_seen": w_seen, "warn_parked": w_parked, "warn_standing": w_standing,
                "warn_unready": w_unready, "defaults_applied": len(swept),
                "defaults_dropped": dropped}
-    try:
-        summary["off_desk_retired"] = _retire_not_on_desk(today)
-    except Exception as e:  # noqa: BLE001 — вслух, но не фатально
-        print(f"night_cycle: снятие карточек без повода упало: {e!r}", file=sys.stderr)
-        summary["off_desk_retired"] = f"error:{e!r}"
+    down: dict = {}
+    summary.update(_run_producer(
+        "снятие карточек без повода", lambda: {"off_desk_retired": _retire_not_on_desk(today)},
+        lambda e: {"off_desk_retired": f"error:{e!r}"}, down))
     # Третий источник находок — не падения и не предупреждения, а ОТСУТСТВИЕ событий:
     # нить, по которой ничего не происходит, никакой датчик не роняет. Заказ владельца
     # BL-STALLED-THREADS-1. Отказ производителя не имеет права уронить цикл: конвейер
-    # существует ради двух источников выше, и третий не должен становиться их условием.
-    try:
-        summary.update(_stalled_threads(today))
-    except Exception as e:  # noqa: BLE001 — вслух, но не фатально
-        print(f"night_cycle: производитель застрявших нитей упал: {e!r}", file=sys.stderr)
-        summary.update({"stalled_seen": 0, "stalled_new": 0, "stalled_mailed": f"error:{e!r}",
-                        "stalled_retired": None})
+    # существует ради двух источников выше, и остальные не должны становиться их условием.
+    summary.update(_run_producer(
+        "застрявшие нити", lambda: _stalled_threads(today),
+        lambda e: {"stalled_seen": 0, "stalled_new": 0, "stalled_waiting": 0,
+                   "stalled_mailed": f"error:{e!r}", "stalled_retired": None}, down))
     # Четвёртый источник — упорно красные тесты: карточка ночному ремонту, не вопрос
-    # владельцу (решение 06.10). Та же защита: отказ не роняет цикл.
-    try:
-        summary.update(_red_tests_to_repair())
-    except Exception as e:  # noqa: BLE001 — вслух, но не фатально
-        print(f"night_cycle: производитель красных тестов упал: {e!r}", file=sys.stderr)
-        summary.update({"red_parked": None, "red_retired": f"error:{e!r}"})
+    # владельцу (решение 06.10).
+    summary.update(_run_producer(
+        "упорно красные тесты", _red_tests_to_repair,
+        lambda e: {"red_parked": None, "red_retired": f"error:{e!r}"}, down))
     # Пятый источник — отчёты о сбоях от чужих установок (/bug): карточки ночному ремонту.
+    summary.update(_run_producer(
+        "отчёты о сбоях", _bug_reports_to_repair,
+        lambda e: {"bug_reports": None, "bug_report_cards": f"error:{e!r}"}, down))
+    previous = _previous_failures()
     try:
-        summary.update(_bug_reports_to_repair())
-    except Exception as e:  # noqa: BLE001 — вслух, но не фатально
-        print(f"night_cycle: производитель отчётов о сбоях упал: {e!r}", file=sys.stderr)
-        summary.update({"bug_reports": None, "bug_report_cards": f"error:{e!r}"})
+        summary["producer_failures"] = _judge_producers(down, previous, today)
+    except Exception as e:  # noqa: BLE001 — вслух, но не фатально: счёт прошлых ночей не терять
+        print(f"night_cycle: отказы производителей не судимы: {e!r}", file=sys.stderr)
+        summary["producer_failures"] = previous
     try:
         parked_decisions.remember_size()
     except Exception as e:  # noqa: BLE001 — вслух, но не фатально: без отметки сторож слепнет, стол цел

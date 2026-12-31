@@ -11,13 +11,14 @@ hypothesis_consilium_eval — оценка гипотезы через полн�
 lifestyle_agents), health_db, hai_core (sync client для arbiter).
 """
 
+import api_spend_log
 import asyncio
 import hai_core
+import hypothesis_factors
 import i18n
 import json as _json
 import logging
-import re
-from datetime import date
+from datetime import date, timedelta
 from _time_inject import get_today  # seam
 from pathlib import Path
 import sys
@@ -119,6 +120,13 @@ _ARBITER_EXTRACT_PROMPT = """
 """
 
 
+# Длина мнения специалиста: замер 27.12.2026 на 16 вызовах — 561–1018 токенов текста; прежние 400
+# оплачивались запасом под думание.
+_SPECIALIST_MAX_TOKENS = 1200
+# Длина ответа арбитра. При 1500 обрезались 5 ответов из 33 (журнал расходов, 27.12.2026).
+_ARBITER_MAX_TOKENS = 4000
+
+
 # ── Data package для оценки ──────────────────────────────────────────────────
 
 def _protocol_block(memory_id) -> list[str]:
@@ -164,6 +172,32 @@ def _verdict_block(memory_id) -> list[str]:
     return [i18n.t("hypothesis_verdict.package_header"), *lines, ""]
 
 
+def _questionnaires_block() -> list[str]:
+    """Опросники за то же окно, что анализы. Лаб-история их не отдаёт (source instrument:*), и до 30.12
+    консилиум писал «опросников в данных нет» о заполненных."""
+    import assessment_importer
+    today = get_today()
+    lines = assessment_importer.score_lines(today - timedelta(days=730), today)
+    return ["ОПРОСНИКИ (самоотчёт за 2 года; заполненный недавно не назначай заново):",
+            *(f"  {line}" for line in lines or ["за 2 года ни одного не заполнено"]), ""]
+
+
+def _known_tasks_block(memory_id) -> list[str]:
+    """Что человеку уже назначено — чтобы план новой редакции этого не повторял. Задача самой гипотезы
+    не показывается: новая редакция её заменит (hypothesis_resolution)."""
+    import hypothesis_resolution
+    import task_agent
+    own = hypothesis_resolution.open_task_id(memory_id)
+    tasks = [t for t in db.get_tasks_known_to_person(task_agent.dismissed_recall_days())
+             if t["type"] != "question" and t["id"] != own]
+    if not tasks:
+        return []
+    return ["ЗАДАЧИ, КОТОРЫЕ У ЧЕЛОВЕКА УЖЕ ЕСТЬ. В «Что проверить» подробно пиши только то, чего здесь нет. "
+            "То же самое, что в открытой задаче, назови двумя-тремя словами и дай её номер. Похожее, но другое "
+            "исследование — не то же самое. Снятое человеком не назначай снова без новой причины:",
+            *(f"  №{t['id']} [{'снята' if t['status'] == 'dismissed' else 'открыта'}] {t['content']}" for t in tasks), ""]
+
+
 def _build_eval_data_package(hypothesis: dict) -> str:
     """Строит data package: гипотеза + полная история лабных данных."""
     db.init_db()
@@ -186,14 +220,10 @@ def _build_eval_data_package(hypothesis: dict) -> str:
     lab_block = []
     for lab in lab_rows:
         canon = lab_canon.normalize(lab["test_name"])
-        cv, cu = lab_canon.to_conventional(canon, lab.get("value"), lab.get("unit") or "")
-        ref = ""
-        if lab.get("ref_low") is not None and lab.get("ref_high") is not None:
-            ref = f"(норма {lab['ref_low']}–{lab['ref_high']})"
+        shown, unit, ref = labs_db.result_parts(lab, conventional=True)
         flag = " ⚠" if lab.get("status") == "flagged" else ""
         lab_block.append(
-            f"  {lab['date']}  {canon:22} {str(cv if cv is not None else '—'):>10} "
-            f"{(cu or ''):12} {ref}{flag}"
+            f"  {lab['date']}  {canon:22} {shown:>10} {unit:12} {f'({ref})' if ref else ''}{flag}"
         )
 
     lines = [
@@ -208,6 +238,7 @@ def _build_eval_data_package(hypothesis: dict) -> str:
         f"  Что проверить: {test}",
         f"  Выдвинута:     {created}",
         "",
+        *_questionnaires_block(),
         f"ЛАБОРАТОРНЫЕ ДАННЫЕ (история, {len(lab_rows)} записей за 2 года, единицы канонизированы):",
         *lab_block,
         # Окно в 2 года названо в заголовке, но не то, что ЗА ним: без объявления
@@ -271,7 +302,7 @@ async def _call_eval_specialist_async(
         try:
             response = await client.messages.create(task="hypothesis_consilium_eval._call_eval_specialist_async",
                     model=hai_core.get_model("haiku"),
-                    max_tokens=400,
+                    max_tokens=_SPECIALIST_MAX_TOKENS,
                     system=system,
                     messages=[{"role": "user", "content": content}],
                     deadline="measured",   # срок — из замера модели (llm_client.call_timeout)
@@ -311,7 +342,7 @@ async def _run_eval_round(
         f"Оцените гипотезу: «{hypothesis.get('observation', '')}». "
         f"Предсказание: «{hypothesis.get('prediction', '')}». "
         "Подтвердились ли лабораторные данные с точки зрения вашей специализации?"
-    )
+    ) + "\n\n" + "\n".join(_questionnaires_block())   # коучи пакета не видят, только вопрос
     askers = {name: (lambda name=name: _call_eval_specialist_async(
                   client, name, data_package, semaphore, round_a_opinions))
               for name in medical_names}
@@ -334,6 +365,7 @@ async def _call_eval_coordinator_async(
     client,
     opinions_b: dict,
     data_package: str,
+    context: str = "",
 ) -> str:
     """Координатор в режиме оценки гипотезы."""
     from wellally_consult import _read_specialist_prompt
@@ -343,7 +375,7 @@ async def _call_eval_coordinator_async(
         f"{coord_prompt}\n\n"
         f"{_COORDINATOR_EVAL_PROMPT}\n\n"
         "Отвечай ТОЛЬКО на русском языке."
-    ) + hai_core.answer_language()
+    ) + hypothesis_factors.RULE + hai_core.answer_language()
 
     opinions_text = "\n\n".join(
         f"=== {name.upper()} ===\n{opinion}"
@@ -352,7 +384,7 @@ async def _call_eval_coordinator_async(
 
     # Первые 2000 chars data_package — контекст гипотезы и лабов
     user_content = (
-        f"ДАННЫЕ И ГИПОТЕЗА:\n{data_package[:2000]}\n\n"
+        f"ДАННЫЕ И ГИПОТЕЗА:\n{data_package[:2000]}\n\n{context}\n\n"
         f"МНЕНИЯ УЧАСТНИКОВ КОНСИЛИУМА (Раунд B):\n{opinions_text}"
     )
 
@@ -373,42 +405,53 @@ async def _call_eval_coordinator_async(
         raise RuntimeError(i18n.t("hypothesis_consilium.error.timeout"))
 
 
-def _arbiter_extract_verdict(coordinator_text: str) -> dict:
-    """Haiku извлекает структурированный JSON из текста координатора."""
-    client = get_client()
-
-    prompt = _ARBITER_EXTRACT_PROMPT + coordinator_text + hai_core.answer_language()
-
+def _arbiter_once(client, prompt: str) -> dict | None:
+    """Один ответ арбитра → словарь; None — ответа нет или JSON не разобрался (причина в логе)."""
     try:
         resp = client.messages.create(task="hypothesis_consilium_eval._arbiter_extract_verdict",
             model=hai_core.get_model("haiku_pinned"),
-            max_tokens=1500,
+            max_tokens=_ARBITER_MAX_TOKENS,
             messages=[{"role": "user", "content": prompt}],
         )
-        raw = llm_client.answer_text(resp).strip()
-
-        # Убираем markdown-обёртку ```json ... ```
-        clean = re.sub(r'^```(?:json)?\s*', '', raw, flags=re.MULTILINE)
-        clean = re.sub(r'```\s*$', '', clean, flags=re.MULTILINE).strip()
-
-        # Берём от первого { до последнего }
-        start = clean.find('{')
-        end   = clean.rfind('}')
-        if start != -1 and end != -1 and end > start:
-            json_str = clean[start:end + 1]
-            try:
-                return _json.loads(json_str)
-            except _json.JSONDecodeError as jde:
-                log.error(f"Arbiter JSONDecodeError: {jde} | json_str[:300]={json_str[:300]}")
-                pass
-        else:
-            log.error(f"Arbiter: не найдены {{ }} в clean: {clean[:200]}")
-
-        log.error(f"Arbiter: не удалось разобрать JSON: raw[:200]={raw[:200]}")
-    except Exception as e:
+        raw = llm_client.answer_text(resp)
+    except Exception as e:  # noqa: BLE001 — судит вызывающий: повтор, затем error
         log.error(f"Arbiter exception: {e}")
+        return None
+    # От первого { до последнего }: markdown-обёртка и пояснения вокруг отпадают сами.
+    start, end = raw.find('{'), raw.rfind('}')
+    try:
+        parsed = _json.loads(raw[start:end + 1]) if start != -1 else None
+    except _json.JSONDecodeError as jde:
+        log.error(f"Arbiter JSONDecodeError: {jde} | stop={getattr(resp, 'stop_reason', None)} "
+                  f"| длина ответа {len(raw)}")
+        return None
+    if not isinstance(parsed, dict):
+        log.error(f"Arbiter: в ответе нет JSON-объекта, длина ответа {len(raw)}")
+        return None
+    return parsed
 
-    # Fallback: partial с coordinator_text как reasoning
+
+def _arbiter_complete(verdict: dict | None) -> bool:
+    """Ответ можно применить: вердикт из словаря, а для confirmed/partial есть новая редакция."""
+    if not verdict or verdict.get("verdict") not in ("confirmed", "partial", "rejected"):
+        return False
+    return verdict["verdict"] == "rejected" or bool(verdict.get("revised_hypothesis"))
+
+
+def _arbiter_extract_verdict(coordinator_text: str) -> dict:
+    """Haiku извлекает структурированный JSON из текста координатора. Негодный ответ — один
+    повтор: иначе весь пересмотр (два раунда консилиума) уходил в error из-за последнего шага."""
+    client = get_client()
+    prompt = _ARBITER_EXTRACT_PROMPT + coordinator_text + hai_core.answer_language()
+
+    verdict = _arbiter_once(client, prompt)
+    if not _arbiter_complete(verdict):
+        log.warning("Arbiter: ответ неполный — спрашиваю ещё раз")
+        verdict = _arbiter_once(client, prompt) or verdict
+    if verdict:
+        return verdict
+
+    # Fallback: partial без revised_hypothesis — вызывающий переводит его в error
     return {
         "verdict": "partial",
         "confidence": 0.5,
@@ -421,6 +464,7 @@ def _arbiter_extract_verdict(coordinator_text: str) -> dict:
 
 # ── Основная точка входа ─────────────────────────────────────────────────────
 
+@api_spend_log.run("hypothesis_eval")
 async def evaluate_hypothesis_via_consilium(memory_id: int) -> dict:
     """
     Запускает полный консилиум (Round A + Round B + coordinator + arbiter)
@@ -457,6 +501,8 @@ async def evaluate_hypothesis_via_consilium(memory_id: int) -> dict:
     client = llm_client.guarded_client(async_=True)
 
     data_package = _build_eval_data_package(hypothesis)
+    # Координатор видит начало пакета; это — целиком. До раундов: сбой чтения не сжигает консилиум.
+    context = "\n".join(_questionnaires_block() + _known_tasks_block(memory_id))
 
     # Round A — весь состав независимо
     opinions_a = await _run_eval_round(
@@ -470,23 +516,24 @@ async def evaluate_hypothesis_via_consilium(memory_id: int) -> dict:
 
     # Координатор синтезирует
     coordinator_text = await _call_eval_coordinator_async(
-        client, opinions_b, data_package
+        client, opinions_b, data_package, context
     )
+
+    # Чего о человеке никто не знает — спросить и назвать под заключением (hypothesis_factors)
+    coordinator_text = await asyncio.to_thread(hypothesis_factors.ground_report, coordinator_text)
 
     # Arbiter извлекает JSON
     verdict_dict = _arbiter_extract_verdict(coordinator_text)
     verdict_dict["memory_id"] = memory_id
     verdict_dict["coordinator_text"] = coordinator_text
 
-    # Guard: для confirmed/partial revised_hypothesis обязателен
-    if verdict_dict.get("verdict") in ("confirmed", "partial"):
-        if not verdict_dict.get("revised_hypothesis"):
-            log.error(
-                f"Arbiter #{memory_id}: revised_hypothesis отсутствует "
-                f"при verdict={verdict_dict['verdict']} — переводим в error"
-            )
-            verdict_dict["verdict"] = "error"
-            verdict_dict["reasoning"] = i18n.t("hypothesis_consilium.error.no_revision")
+    # Guard: в outcome уходит только пригодный вердикт либо error — своё слово модели не сохраняем
+    if not _arbiter_complete(verdict_dict):
+        log.error(f"Arbiter #{memory_id}: verdict={verdict_dict.get('verdict')!r}, revised_hypothesis "
+                  f"{'есть' if verdict_dict.get('revised_hypothesis') else 'нет'} — переводим в error")
+        verdict_dict["verdict"] = "error"
+        api_spend_log.run_failed("no_usable_verdict")
+        verdict_dict["reasoning"] = i18n.t("hypothesis_consilium.error.no_revision")
 
     # Сохраняем outcome
     evidence = _json.dumps(

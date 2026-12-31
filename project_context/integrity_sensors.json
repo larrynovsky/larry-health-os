@@ -958,6 +958,17 @@
         }
       ]
     },
+    "check_devops_desk_alive": {
+      "harness": "plans/mutate_devops_desk_2026-12-27.py",
+      "ran_at": "2026-12-27",
+      "mutations": [
+        {
+          "tag": "desk_age_not_judged",
+          "statement": "Убрано суждение о возрасте отметки сторожа: тест на отметке пятичасовой давности обязан падать",
+          "verdict": "ПОКРАСНЕЛ"
+        }
+      ]
+    },
     "check_agent_mail_unacked": {
       "harness": "plans/mutate_agent_mail_2026-11-05.sh",
       "ran_at": "2026-11-05",
@@ -1082,6 +1093,22 @@
         {
           "tag": "never-overdue",
           "statement": "overdue, всегда отвечающий пустым списком, проваливает test_датчик_доставки_краснеет_на_застрявшей_карточке.",
+          "verdict": "ПОКРАСНЕЛ"
+        }
+      ]
+    },
+    "check_hypothesis_drafts_move": {
+      "harness": "plans/mutate_hypothesis_factors_2026-12-27.py",
+      "ran_at": "2026-12-27",
+      "mutations": [
+        {
+          "tag": "sensor-blind",
+          "statement": "stuck, всегда отвечающий пустым списком, проваливает test_датчик_застрявшего_черновика.",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "sensor-nags",
+          "statement": "stuck, считающий поломкой ожидание ответа человека, проваливает тот же тест.",
           "verdict": "ПОКРАСНЕЛ"
         }
       ]
@@ -1220,6 +1247,79 @@
           "verdict": "ПОКРАСНЕЛ"
         }
       ]
+    },
+    "check_answers_cut_by_limit": {
+      "harness": "plans/mutate_answers_cut_sensor_2026-12-27.sh",
+      "ran_at": "2026-12-27",
+      "mutations": [
+        {
+          "tag": "cut-blind",
+          "statement": "обрезанные ответы не считаются",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "window-blind",
+          "statement": "окно в неделю не проверяется — старые обрезы тревожат вечно",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "silent",
+          "statement": "находка считается, но не доставляется (warn снят)",
+          "verdict": "ПОКРАСНЕЛ"
+        }
+      ]
+    },
+    "check_task_decision_misses": {
+      "harness": "plans/mutate_task_decision_misses_2026-12-30.sh",
+      "ran_at": "2026-12-30",
+      "mutations": [
+        {
+          "tag": "repeat-blind",
+          "statement": "повтор через 3+ дня не даёт FAIL",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "silent",
+          "statement": "строки за сутки считаются, но WARN не выдаётся",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "no-trace",
+          "statement": "task_route не пишет промахи — датчику нечего судить",
+          "verdict": "ПОКРАСНЕЛ"
+        }
+      ]
+    },
+    "check_goal_trials_moving": {
+      "harness": "plans/mutate_goal_trials_2026-12-30.sh",
+      "ran_at": "2026-12-30",
+      "mutations": [
+        {
+          "tag": "sensor-mute",
+          "statement": "датчик находит застрявшее, но не падает",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "sensor-off",
+          "statement": "датчик считает цели выключенными всегда",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "stuck-unsent",
+          "statement": "неушедшее сообщение не считается застрявшим",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "stuck-phase",
+          "statement": "набранный, но не закрытый отрезок не виден",
+          "verdict": "ПОКРАСНЕЛ"
+        },
+        {
+          "tag": "stuck-fails",
+          "statement": "повторные сбои предложения не видны",
+          "verdict": "ПОКРАСНЕЛ"
+        }
+      ]
     }
   },
   "_harm": "Кого задевает поломка, которую ловит датчик (нить repair-order, решение владельца 02.10): person — человек получает неверное или не получает нужное (совет, отчёт, бриф, ответ бота); data — портятся или устаревают данные, на которых всё строится; system — только внутренняя кухня (гейты, документы, журналы, тесты). Читатель — night_repair.pick_cards: первое место ночи самой вредной карточке, второе — старейшей. Новый датчик приходит с пометкой: tests/consistency/test_sensor_harm_declared.py краснеет на датчике без неё. Разметка 02.10 — суждение по имени и метке датчика; спорные отнесены к system и перечислены в записке нити.",
@@ -1236,6 +1336,7 @@
       "check_correlations_grounded",
       "check_cross_tenant_contamination",
       "check_daemons_alive",
+      "check_devops_desk_alive",
       "check_doorbell_liveness",
       "check_ecg_nonsinus",
       "check_gp_reports",
@@ -1248,6 +1349,7 @@
       "check_problem_plain_summary",
       "check_promote_conflicts",
       "check_proposals_delivered",
+      "check_hypothesis_drafts_move",
       "check_protocol_fit_cards_delivered",
       "check_protocol_scoring_alive",
       "check_protocols_actionable",
@@ -1274,7 +1376,10 @@
       "check_visual_verdict_rate",
       "check_watched_problems_reach_review",
       "check_weekly_digest_delivered",
-      "check_task_guard_blindness"
+      "check_task_guard_blindness",
+      "check_answers_cut_by_limit",
+      "check_task_decision_misses",
+      "check_goal_trials_moving"
     ],
     "data": [
       "check_assessments_freshness",

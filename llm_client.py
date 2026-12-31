@@ -457,7 +457,9 @@ def _thinking_plan(kw: dict, task, prov: str = "anthropic") -> "tuple[dict, dict
             return {**base, "thinking": _fill(prof["think"], r),
                     "max_tokens": int(kw["max_tokens"]) + r}
         return think(reserve), think(2 * reserve)
-    if prof.get("temperature") == "rejected":   # замер 04.10: 400 «deprecated for this model»
+    # замер 04.10: 400 «deprecated for this model». Модели без записи профиля (новая, ещё не замеренная) temperature
+    # не шлём: все модели Anthropic с 4-7 его отклоняют, а сбой допуска на каждой новой — карточка ночи (решение владельца 26.12).
+    if prof.get("temperature") == "rejected" or (not foreign and not prof):
         kw = {k: v for k, v in kw.items() if k != "temperature"}
     if prof.get("no_think"):
         return {**kw, "thinking": prof["no_think"]}, None
@@ -516,13 +518,14 @@ def _log_thinking(create, task, kw, resp, attempts):
                                extra={"mode": "think", "answer_limit": int(kw["max_tokens"]),
                                       "text_tokens": text_tok or None,
                                       "think_tokens": (out - text_tok) if text_tok else None,
-                                      "stop": resp.stop_reason, "attempts": attempts})
+                                      "stop": resp.stop_reason, "attempts": attempts,
+                                      "fp": api_spend_log.request_fingerprint(kw)})
     except Exception as e:  # noqa: BLE001 — учёт не роняет вызов, но и не молчит
         import logging
         logging.getLogger(__name__).warning("учёт думания не записан: %r", e)
 
 
-def _log_plain(task, kw, resp):
+def _log_plain(task, kw, resp, mode="plain"):
     """Вызов без думания — тоже в журнал расходов (нить triage-cost-leak, 23.10.2026).
     До этого писался только думающий путь, и по журналу нельзя было увидеть полный
     расход: отчёт с GitHub (v0.2.4) насчитал по нему ~$17 за неделю, а лимит API
@@ -535,8 +538,9 @@ def _log_plain(task, kw, resp):
         api_spend_log.log_call(agent=str(task), model=getattr(resp, "model", kw.get("model")),
                                tokens_in=getattr(usage, "input_tokens", 0) or 0,
                                tokens_out=getattr(usage, "output_tokens", 0) or 0,
-                               extra={"mode": "plain", "answer_limit": int(kw.get("max_tokens") or 0),
-                                      "stop": getattr(resp, "stop_reason", None)})
+                               extra={"mode": mode, "answer_limit": int(kw.get("max_tokens") or 0),
+                                      "stop": getattr(resp, "stop_reason", None),
+                                      "fp": api_spend_log.request_fingerprint(kw)})
     except Exception as e:  # noqa: BLE001 — учёт не роняет вызов, но и не молчит
         import logging
         logging.getLogger(__name__).warning("учёт вызова не записан: %r", e)
@@ -569,12 +573,14 @@ def _create_with_mode(create, kw: dict, task):
             r = await resp
             n = 1
             if _starved(r):
+                _log_plain(task, first, r, "think")   # голодная попытка тоже оплачена
                 r, n = await send(**retry), 2
             _log_thinking(create, task, first, r, n)
             return r
         return _async()
     n = 1
     if _starved(resp):
+        _log_plain(task, first, resp, "think")
         resp, n = send(**retry), 2
     _log_thinking(create, task, first, resp, n)
     return resp

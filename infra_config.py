@@ -52,6 +52,8 @@ def _neighbors(value) -> dict:
 NEIGHBORS = _neighbors(_D.get("neighbors"))
 # Кодекс для ревьюера ночного ремонта (night_repair.py). Нет настройки — codex из PATH.
 CODEX_BIN = _D.get("codex_bin", "codex")
+# Имя DevOps-агента в строках владельцу (devops_desk.py). Кто он — данные установки.
+DEVOPS_AGENT = _D.get("devops_agent_name", "DevOps-агент")
 
 # Основная машина установки — единственная, где пишется БД и бегут фоновые сервисы
 # (single-primary, CLAUDE.md §8). Имя хоста — ДАННЫЕ установки (private/infra.yaml,

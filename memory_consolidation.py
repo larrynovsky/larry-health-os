@@ -18,6 +18,7 @@ memory_facts. Применение — отдельный человек-гей�
 from __future__ import annotations
 import llm_client
 
+import hashlib
 import json as _json
 import logging
 
@@ -28,6 +29,10 @@ import i18n
 log = logging.getLogger(__name__)
 
 _MODEL_ROLE = "sonnet"  # задача-суждение, не haiku
+_BATCH_SIZE = 40        # больше — ответ обрезается по max_tokens
+# Партию с теми же фактами заново не спрашиваем столько дней (§9, системная механика: ретраи).
+# Не «никогда»: факт стареет и без правки текста (поездка прошла), и STALE иначе не появится.
+_REASK_DAYS = 30
 
 
 def _ensure_proposals_table():
@@ -58,6 +63,10 @@ def _ensure_proposals_table():
         # неотвеченная карточка уходила заново каждую ночь (см. run_nightly).
         if "sent_at" not in cols:
             conn.execute("ALTER TABLE memory_consolidation_proposals ADD COLUMN sent_at TEXT")
+        # additive (29.12.2026): отпечаток вопроса, на который дан ответ. Без него одни и те же
+        # факты уходили модели каждую ночь (замер с 23.10: повторы на ~$27 у двух тенантов).
+        if "batch_fp" not in cols:
+            conn.execute("ALTER TABLE memory_consolidation_proposals ADD COLUMN batch_fp TEXT")
 
 
 SYSTEM = (
@@ -117,11 +126,41 @@ def _facts_for_consolidation() -> list[dict]:
     return [f for f in facts if (f.get("key") or "") not in auth]
 
 
-def propose(persist: bool = True, batch_size: int = 40) -> list[dict]:
+def _batches(facts: list[dict], batch_size: int = _BATCH_SIZE) -> list[tuple[str, list[dict], dict]]:
+    """Партии фактов → (отпечаток, факты, запрос). Отпечаток — всё, от чего зависит ответ:
+    модель, инструкция, язык, тексты фактов и их id (предложение привязано к строке)."""
+    model, system = hai_core.get_model(_MODEL_ROLE), SYSTEM + hai_core.answer_language()
+    out = []
+    for i in range(0, len(facts), batch_size):
+        chunk = facts[i:i + batch_size]
+        prompt = PROMPT.format(facts="\n".join(f"{f['key']} | {f['value']}" for f in chunk))
+        fp = hashlib.sha256(_json.dumps(
+            [model, system, prompt, [f.get("id") for f in chunk]],
+            ensure_ascii=False).encode()).hexdigest()[:16]
+        out.append((fp, chunk, {"model": model, "system": system,
+                                "messages": [{"role": "user", "content": prompt}]}))
+    return out
+
+
+def _answered(fps: list[str]) -> set[str]:
+    """Отпечатки партий, на которые модель уже ответила за последние _REASK_DAYS дней.
+    Непрочитанный ответ строк не оставляет — такая партия спрашивается снова."""
+    if not fps:
+        return set()
+    with _hdb.get_conn() as conn:
+        return {row[0] for row in conn.execute(
+            f"SELECT DISTINCT batch_fp FROM memory_consolidation_proposals "
+            f"WHERE batch_fp IN ({','.join('?' * len(fps))}) "
+            f"AND created_at > datetime('now', ?)", (*fps, f"-{_REASK_DAYS} days"))}
+
+
+def propose(persist: bool = True, batch_size: int = _BATCH_SIZE,
+            skip: "set[str] | frozenset" = frozenset()) -> list[dict]:
     """SHADOW: LLM предлагает действия для активных fact-строк. Пишет в proposals
     (status='pending'), НЕ трогает memory_facts. Возвращает список предложений.
     Батчами (иначе ответ на 112 фактов обрезается по max_tokens); сортировка по key
-    группирует разросшиеся кластеры (<прибор>_*/genetic_*) в один батч для MERGE."""
+    группирует разросшиеся кластеры (<прибор>_*/genetic_*) в один батч для MERGE.
+    skip — отпечатки партий, на которые ответ уже есть (решает run_nightly)."""
     facts = _facts_for_consolidation()
     if not facts:
         return []
@@ -129,24 +168,20 @@ def propose(persist: bool = True, batch_size: int = 40) -> list[dict]:
     by_key = {f["key"]: f for f in facts}
     client = hai_core.get_client()
 
-    proposals: list[dict] = []
-    for i in range(0, len(facts), batch_size):
-        chunk = facts[i:i + batch_size]
-        facts_txt = "\n".join(f"{f['key']} | {f['value']}" for f in chunk)
+    proposals: list[tuple[str, dict]] = []
+    for fp, _chunk, request in _batches(facts, batch_size):
+        if fp in skip:
+            continue
         resp = client.messages.create(task="memory_consolidation.propose",
-            model=hai_core.get_model(_MODEL_ROLE),
-            max_tokens=8192,
-            system=SYSTEM + hai_core.answer_language(),
-            messages=[{"role": "user", "content": PROMPT.format(facts=facts_txt)}],
-        )
+                                      max_tokens=8192, **request)
         raw = llm_client.answer_text(resp).strip()
         if raw.startswith("```"):
             raw = raw.split("```")[1]
             raw = raw[4:] if raw.startswith("json") else raw
         try:
-            proposals.extend(_json.loads(raw))
+            proposals.extend((fp, p) for p in _json.loads(raw))
         except Exception as e:
-            log.warning(f"Консолидация batch@{i}: не распарсил JSON: {e}", exc_info=True)
+            log.warning(f"Консолидация, партия {fp}: не распарсил JSON: {e}", exc_info=True)
             continue
 
     if persist:
@@ -155,7 +190,7 @@ def propose(persist: bool = True, batch_size: int = 40) -> list[dict]:
                 "SELECT fact_id FROM memory_consolidation_proposals WHERE action='SUPERSEDE' "
                 "AND fact_id IS NOT NULL AND (status='rejected' OR "
                 "(status='pending' AND sent_at IS NOT NULL))")}
-            for p in proposals:
+            for fp, p in proposals:
                 ck = p.get("current_key")
                 src = by_key.get(ck) or {}
                 if _scalar(p.get("action")) == "SUPERSEDE" and src.get("id") in asked:
@@ -163,14 +198,14 @@ def propose(persist: bool = True, batch_size: int = 40) -> list[dict]:
                 conn.execute(
                     """INSERT INTO memory_consolidation_proposals
                        (fact_id, current_key, current_value, action, canonical_key,
-                        proposed_value, authority_source, medical_flag, rationale)
-                       VALUES (?,?,?,?,?,?,?,?,?)""",
+                        proposed_value, authority_source, medical_flag, rationale, batch_fp)
+                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
                     (src.get("id"), ck, src.get("value"), _scalar(p.get("action")),
                      _scalar(p.get("canonical_key")), _scalar(p.get("proposed_value")),
                      _scalar(p.get("authority_source")), 1 if p.get("medical_flag") else 0,
-                     _scalar(p.get("rationale"))),
+                     _scalar(p.get("rationale")), fp),
                 )
-    return proposals
+    return [p for _fp, p in proposals]
 
 
 def _scalar(v):
@@ -440,17 +475,26 @@ def reject(proposal_id: int) -> bool:
 def run_nightly() -> dict:
     """Непрерывная консолидация (launchd nightly). propose() над активными фактами;
     авто-применяет DEFER+STALE (обратимо); SUPERSEDE оставляет pending на Telegram-гейт.
-    Чистит прежние pending, чтобы набор был свежий. Возвращает сводку для доставки."""
+    Чистит прежние pending, чтобы набор был свежий. Партия, чьи факты не изменились с
+    прошлого ответа, модели не отправляется: её предложения остаются в силе.
+    Возвращает сводку для доставки."""
     # Партнёрская база могла родиться до появления таблицы: DELETE до ensure ронял
     # весь джоб «no such table» две ночи подряд (12–13.08) — консолидация у тенанта
     # не работала вовсе, а heartbeat честно старел.
     _ensure_proposals_table()
+    answered = _answered([fp for fp, _c, _r in _batches(_facts_for_consolidation())])
+    marks = ",".join("?" * len(answered))   # пусто → «NOT IN ()»: SQLite это принимает, чистятся все
     with _hdb.get_conn() as conn:
         # Отправленную карточку, ждущую ответа, не стираем: до 28.09 её пересоздавали
         # под новым id и слали снова каждую ночь, а кнопки старой указывали в пустоту.
         conn.execute("DELETE FROM memory_consolidation_proposals WHERE status='pending' "
-                     "AND NOT (action='SUPERSEDE' AND sent_at IS NOT NULL)")
-    proposed = propose(persist=True)
+                     "AND NOT (action='SUPERSEDE' AND sent_at IS NOT NULL) "
+                     f"AND COALESCE(batch_fp, '') NOT IN ({marks})", tuple(answered))
+        # DEFER, отложенный без подтверждения в авторитетном источнике: источник мог
+        # пополниться с прошлой ночи. Сверяет apply_safe по базе, модель для этого не нужна.
+        conn.execute("UPDATE memory_consolidation_proposals SET status='pending' "
+                     f"WHERE status='deferred_kept' AND batch_fp IN ({marks})", tuple(answered))
+    proposed = propose(persist=True, skip=answered)
     applied = apply_safe(dry_run=False)
     sup = pending_supersedes()
     return {"proposed": len(proposed), "auto_applied": applied,

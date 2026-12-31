@@ -262,7 +262,7 @@ def main() -> int:
         _log(f"auto-stashed dirty ({age_min}m) — deploy unblocked")
         import notify
         import i18n
-        notify.weekly(i18n.t("owner.weekly.unblocked"))
+        notify.technical("deploy_unblocked", i18n.t("owner.weekly.unblocked"), info=True, otherwise=notify.weekly)
         return 0
     _log(f"auto-stash FAILED (dirty {age_min}m) — эскалирую человеку")
 

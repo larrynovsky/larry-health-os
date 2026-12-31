@@ -181,6 +181,10 @@ the curious, not a place you have to visit.
   dates shifted, which should find nothing if the link is real.
 - **Hypotheses → protocols**: a hypothesis lives as a record with a status and a history; a
   confirmed one becomes a protocol, a refuted one is closed with a reason.
+- **Goals and trials** (new, off by default): you name a wish, the system proposes one change at a
+  time and computes from your data whether it helped. Success is defined before the start, and
+  "unclear" is a legitimate answer. No result has been verified on live data yet.
+  [How to set a goal](docs/how-to/set_goal.en.md).
 - **Health constitutions**: a personal rulebook per domain — sleep, nutrition, stress, movement.
   Not "the norm is 8,000 steps" but "your load threshold without recovery is N, and here is why".
 - **Nutrition**: food suggestions in the brief follow a frame built from your conditions — what to

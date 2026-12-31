@@ -48,7 +48,8 @@ def evaluate(ix, staged, head, allow=frozenset()):
                 blocks.append(f"{path}: новая `{name}` уже определена: "+", ".join(
                     f"{ix['path_of'].get(m,m)}:{ix['defline'].get((m,name),'?')}" for m in homes))
             for t in sorted(_tables(node)-head_tabs):        # чужая для модуля таблица
-                others=sorted((ix["W"].get(t,set())|ix["R"].get(t,set()))-{stem})
+                writers=ix["W"].get(t,set())                     # пишущие первыми: в шесть имён дом таблицы обязан попасть
+                others=sorted((writers|ix["R"].get(t,set()))-{stem}, key=lambda m:(m not in writers,m))
                 if others:
                     warns.append(f"{path}: `{name}` трогает `{t}`, которую уже обслуживают: "
                                  +", ".join(others[:6])

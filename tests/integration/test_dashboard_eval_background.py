@@ -65,6 +65,13 @@ def _thread_spawn(monkeypatch):
         target=hr.run_consilium_and_resolve, args=(hid,), daemon=True).start())
 
 
+@pytest.fixture(autouse=True)
+def _factors_known(monkeypatch):
+    """Проверка факторов зовёт модель — её предмет в tests/unit/test_hypothesis_factors.py."""
+    import hypothesis_factors
+    monkeypatch.setattr(hypothesis_factors, "ground_revision", lambda revised: revised)
+
+
 @pytest.fixture
 def consilium(monkeypatch):
     import hypothesis_consilium_eval as hce

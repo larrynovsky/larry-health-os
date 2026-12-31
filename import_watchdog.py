@@ -10,7 +10,7 @@ conit-лимита → служебная тревога оператору, н�
 смотрел бы на замороженную копию. Отличия от прежней версии: состояние антиспама лежит рядом с
 базой (едет с ней в том), лимит в тексте тревоги берётся из get_conit_limit, а не зашит «30ч».
 
-Канал: notify.notify_operator (служебный, без мед-данных).
+Канал: notify.technical с owner_too — владельцу и DevOps-агенту (без мед-данных).
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def main(now: float | None = None) -> int:
     """0 — свежо или тревога уже была за 12 ч; 1 — тревога отправлена."""
     import health_db  # noqa: F401 — сначала health_db: иначе циклический импорт
     import import_status_db
-    from notify import notify_operator
+    import notify
 
     is_stale, age_h = import_status_db.get_import_staleness(SOURCE)
     import config_db
@@ -64,10 +64,12 @@ def main(now: float | None = None) -> int:
         print(f"stale ({age_h}ч), но тревога была <12ч назад — молчим")
         return 0
     limit = import_status_db.get_conit_limit(SOURCE)
-    via = notify_operator(
+    # owner_too: открыть приложение на телефоне может только владелец
+    via = notify.technical(
+        "apple_health_silent",
         f"⚠️ {SOURCE}: нет свежих данных {age_h:.0f}ч (лимит {limit:.0f}ч). "
         f"Контур HAE→REST молчит. Лечение: открыть HAE на телефоне один раз; "
-        f"проверить расписание автоматизации."
+        f"проверить расписание автоматизации.", owner_too=True
     )
     state.parent.mkdir(parents=True, exist_ok=True)
     state.write_text(json.dumps({"last_alert": now, "age_h": age_h}), encoding="utf-8")

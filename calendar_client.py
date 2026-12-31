@@ -294,8 +294,13 @@ def format_calendar_context(days: int = 14) -> str:
     regular = [e for e in filtered if not is_birthday(e)]
     # Поездки — все в горизонте, по дате. 18.11: срез [:6] прятал купленный рейс 17.12 (11-й по счёту),
     # и бот уверенно отвечал «такого рейса нет».
-    travel  = sorted((e for e in filtered if e["is_travel"] and not is_birthday(e)),
-                     key=lambda e: e.get("start_date") or "")
+    snap = _snapshot_travel()
+    if snap is None:
+        travel = sorted((e for e in filtered if e["is_travel"] and not is_birthday(e)),
+                        key=lambda e: e.get("start_date") or "")
+    else:   # 30.12: рейс в общем календаре может быть чужим — поездки владельца только из снимка
+        regular = [e for e in regular if _classify_travel(e) != "flight"]
+        travel = sorted((e for e in snap if _within(e, days)), key=lambda e: e.get("start_date") or "")
 
     lines = []
 
@@ -307,8 +312,13 @@ def format_calendar_context(days: int = 14) -> str:
         if len(regular) > _REGULAR_MAX:
             lines.append(f"  … и ещё {len(regular) - _REGULAR_MAX} событий (полный список — query_calendar)")
 
+    if snap is not None:
+        lines.append(f"\nПоездки / перелёты владельца (снимок консьержа от {snap_at_label()}; "
+                     f"рейсы в календаре вне снимка — не его поездки):" if travel else
+                     "\n" + travel_absence_line(days))
+    elif travel:
+        lines.append("\nПоездки / перелёты (из общего календаря — кто летит, не проверено):")
     if travel:
-        lines.append("\nПоездки / перелёты:")
         for e in travel[:_TRAVEL_MAX]:
             loc = f" [{e['location']}]" if e["location"] else ""
             tag = _classify_travel(e)
@@ -328,11 +338,62 @@ def format_calendar_context(days: int = 14) -> str:
     return "\n".join(lines)
 
 
+def snap_at_label() -> str:
+    """Дата действующего снимка для текста; нет снимка — пусто."""
+    import trips_snapshot
+    snap = trips_snapshot.current()
+    return _parse_iso(snap["generated_at"]).astimezone().strftime("%d.%m.%Y") if snap else ""
+
+
+def _snapshot_travel() -> list[dict] | None:
+    """Поездки владельца из снимка консьержа (trips_snapshot) в формате событий календаря.
+    None — снимков не было ни разу: тогда, и только тогда, поездки берутся из календаря.
+    Календарь общий (рейсы родных в нём же), поэтому при снимке календарный рейс поездкой не считается."""
+    import trips_snapshot
+    snap = trips_snapshot.current()
+    if snap is None:
+        return None
+    now_utc, out = get_now(timezone.utc), []
+    for t in snap["trips"]:
+        dep = _parse_iso(t["depart"])
+        arr = _parse_iso(t["arrive"]) if t.get("arrive") else dep
+        if t["status"] != "planned" or arr < now_utc:
+            continue
+        flight = f" {t['flight']}" if t.get("flight") else ""
+        out.append({"title": f"{'Перелёт' if t['kind'] == 'flight' else 'Поездка'}{flight} {t['from']} → {t['to']}",
+                    "date_raw": _format_date_raw(dep, False), "location": t["to"], "is_travel": True,
+                    "start_date": dep.astimezone().date().isoformat(),
+                    "end_date": arr.astimezone().date().isoformat(),
+                    "source": "snapshot", "snapshot_at": snap["generated_at"]})
+    return out
+
+
+def travel_absence_line(days: int) -> str:
+    """«Поездок нет» всегда со сроком: без него модель читала «нет в 30 днях» как «нет вообще»
+    (30.12: рейс стоял сразу за горизонтом). Есть поездка позже — называем ближайшую."""
+    snap = _snapshot_travel()
+    events = snap if snap is not None else [e for e in _read_cache() if e["is_travel"] and not is_birthday(e)]
+    later = sorted((e for e in events if not _within(e, days)), key=lambda e: e.get("start_date") or "")
+    who = (f"поездок владельца нет (снимок консьержа от {snap_at_label()})" if snap is not None
+           else "поездок в календаре нет")
+    line = f"В ближайшие {days} дней {who}."
+    if later:
+        d = later[0]["start_date"]
+        line += f" Ближайшая позже: {d[8:10]}.{d[5:7]}.{d[:4]} — {later[0]['title']}."
+    elif snap is None:
+        hz = horizon_date()
+        if hz:
+            line += f" Календарь загружен до {hz:%d.%m.%Y}; позже он пуст, это не значит, что поездок нет."
+    else:
+        line += " Позже в снимке поездок тоже нет."
+    return line
+
+
 def get_travel_events(days: int = 60) -> list[dict]:
-    """Поездки с началом не позже сегодня+days, по дате начала."""
-    events = _read_cache()
-    return sorted((e for e in events if e["is_travel"] and not is_birthday(e) and _within(e, days)),
-                  key=lambda e: e.get("start_date") or "")
+    """Поездки с началом не позже сегодня+days, по дате начала. Есть снимок — только он."""
+    snap = _snapshot_travel()
+    events = snap if snap is not None else [e for e in _read_cache() if e["is_travel"] and not is_birthday(e)]
+    return sorted((e for e in events if _within(e, days)), key=lambda e: e.get("start_date") or "")
 
 
 # Обратная совместимость: parse_events больше не нужен (кэш структурированный)

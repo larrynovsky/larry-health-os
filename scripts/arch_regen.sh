@@ -28,27 +28,30 @@ log() { echo "$(date '+%F %T') [$SLUG] $*" >> "$LOG"; }
 
 STUDIO="$(cd "$MAIN_TREE" && "$PY" -c 'import infra_config; print(infra_config.STUDIO_SSH)' 2>/dev/null)"
 [[ -n "$STUDIO" ]] || { log "FAIL: адрес Studio не прочитан"; exit 3; }
+# Мёртвый канал — отказ, а не вечное ожидание под замком закрытия (урок C-178).
+SSH_OPTS=(-o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+ssh() { command ssh "${SSH_OPTS[@]}" "$@"; }
 REMOTE="/tmp/arch_regen_$$"
 FILES=(ARCH_SNAPSHOT.md ARCH_SNAPSHOT.en.md TESTING_CONTRACTS.md TESTING_CONTRACTS.en.md
        methodology/i18n/desc_memory.en.yaml .arch_graph.json .arch_graph.en.json)
 GENS="gen_blueprint.py gen_key_paths.py gen_arch_blocks.py gen_schedule.py gen_testing_contracts.py"
 
 # Одноразовый каталог: снимок main + private (адреса, пути установки), стирается в любом исходе.
-if ! ssh -o ConnectTimeout=15 "$STUDIO" "set -e; rm -rf $REMOTE; mkdir $REMOTE; cd ~/health_scripts; \
+if ! ssh "$STUDIO" "set -e; rm -rf $REMOTE; mkdir $REMOTE; cd ~/health_scripts; \
       git archive HEAD | tar -x -C $REMOTE; cp -R private $REMOTE/ 2>/dev/null || true; cd $REMOTE; \
       $PY desc_translation.py --refresh >> gen.log 2>&1 || echo 'refresh failed' >> gen.log; \
       for g in $GENS; do $PY \$g >> gen.log 2>&1; $PY \$g --lang en >> gen.log 2>&1; done; \
       $PY arch_guard.py >> gen.log 2>&1 || true; $PY arch_guard.py --lang en >> gen.log 2>&1 || true"; then
     log "FAIL: сборка на Studio не прошла (Studio недоступна или генератор упал)"
-    ssh -o ConnectTimeout=15 "$STUDIO" "rm -rf $REMOTE" 2>/dev/null
+    ssh "$STUDIO" "rm -rf $REMOTE" 2>/dev/null
     exit 4
 fi
 rc=0
 for f in "${FILES[@]}"; do
-    scp -q "$STUDIO:$REMOTE/$f" "$MAIN_TREE/$f" || { log "FAIL: не вернулся $f"; rc=5; }
+    scp -q "${SSH_OPTS[@]}" "$STUDIO:$REMOTE/$f" "$MAIN_TREE/$f" || { log "FAIL: не вернулся $f"; rc=5; }
 done
 ssh "$STUDIO" "grep -E 'added|untranslated|rejected|Traceback|Error' $REMOTE/gen.log | tail -30" >> "$LOG" 2>/dev/null
-ssh -o ConnectTimeout=15 "$STUDIO" "rm -rf $REMOTE"
+ssh "$STUDIO" "rm -rf $REMOTE"
 [[ $rc == 0 ]] || exit $rc
 
 cd "$MAIN_TREE" || exit 7

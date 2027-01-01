@@ -3102,7 +3102,7 @@ lessons:
   address: {kind: ritual, ref: letitbe}
   subject: [pii]
   outcome: {kind: rule, text: 'пример из данных владельца в коде и тестах — только выдуманными значениями с пометкой «значения выдуманы»; тот же класс, что C-134'}
-  status: adopted
+  status: failed
   adopted_on: '2026-10-15'
   change: 'CLAUDE.md §23 — абзац «Тот же класс без слов-маркеров»; перенесено из ритуала в дом проекта по лестнице носителя (skills-mirror 1c93cdb, CHANGELOG letitbe), нить ritual-lessons-park'
   evidence: ['git:3503bded']
@@ -3160,7 +3160,7 @@ lessons:
   address: {kind: ritual, ref: letitbe}
   subject: [pii]
   outcome: {kind: rule, text: 'повтор группы ritual:letitbe·pii после C-140: в шаге «Новые тексты» letitbe — пример из живого корпуса только выдуманным и с пометкой; внедрение правила в ритуал — решение владельца'}
-  status: adopted
+  status: failed
   adopted_on: '2026-10-15'
   change: 'CLAUDE.md §23 — абзац «Тот же класс без слов-маркеров»; перенесено из ритуала в дом проекта по лестнице носителя (skills-mirror 1c93cdb, CHANGELOG letitbe), нить ritual-lessons-park'
   evidence: ['git:b8d3440']
@@ -4830,4 +4830,142 @@ lessons:
   change: hypothesis_consilium_eval.py
   evidence:
   - tests/unit/test_hypothesis_inputs.py
+  owner: исполнитель
+- id: C-231
+  date: '2026-12-31'
+  thread: marvin-ten
+  modules:
+  - devops_desk.py
+  event: 'Сторож стола молчал: агент каждую ночь писал «не делал, задача не закрыта», и запись считалась новостью'
+  cost: 'Десять задач стояли без дела с 27 декабря, владелец об этом не узнавал'
+  cause: 'Срок ожидания сдвигал сам факт записи того, кого сторож стережёт, а не её содержание'
+  address:
+    kind: runtime
+    ref: devops_desk.py
+  subject:
+  - sensor_perimeter
+  - agent_delegation
+  outcome:
+    kind: check
+    text: 'Срок сдвигает только результат или помеха из закрытого списка, каждая один раз; тест подаёт сторожу отписку и ждёт письма владельцу'
+  status: adopted
+  adopted_on: '2026-12-31'
+  change: devops_desk.py
+  evidence:
+  - tests/unit/test_devops_desk.py
+  - docs/handoff/marvin-ten/LATEST.md
+  owner: исполнитель
+- id: C-232
+  date: '2027-01-01'
+  thread: goals-page
+  modules:
+  - scripts/public_mirror.py
+  event: 'Выгрузку собрали отдельным шагом, до слова владельца. Команда с --push после этого ответила «коммитить нечего», вернула код 0 и ничего не отправила'
+  cost: 'Отправку пришлось делать вручную; код 0 без сверки с GitHub прочли бы как «отправлено», и на GitHub осталась бы версия от 26 декабря'
+  cause: 'Отправка стоит внутри ветки «есть что коммитить»: шаг «собрать» и шаг «отправить» описаны в инструкции как раздельные, а код их склеил'
+  address:
+    kind: runtime
+    ref: scripts/public_mirror.py
+  subject:
+  - run_version
+  outcome:
+    kind: check
+    text: 'С --push сверять клон с GitHub и отправлять, если он впереди, даже когда коммитить нечего; тест: собрать без --push, затем позвать с --push'
+  status: observation
+  evidence:
+  - docs/handoff/goals-page/LATEST.md
+  owner: исполнитель
+- id: C-233
+  date: '2027-01-01'
+  thread: goals-page
+  modules:
+  - scripts/public_mirror.py
+  - scripts/thread_finish.sh
+  event: 'Чтение перед выпуском v0.3.0 нашло живые данные владельца в комментариях, тестах и документах, закоммиченных за 27–30 декабря, через два месяца после внедрения правила C-140/C-144'
+  cost: 'Около четырнадцати мест в восемнадцати файлах, чтение 222 файлов и лишний полный прогон; в открытый репозиторий не ушли'
+  cause: 'Правило держится на чтении диффа закрывающим нить, а закрытие этого чтения не требует и добавленных публичных строк не показывает; перепись ловит имена, а не примеры'
+  address:
+    kind: ritual
+    ref: letitbe
+  subject:
+  - pii
+  outcome:
+    kind: check
+    text: 'Закрытие нити отказывает, пока не прочитаны все строки, которые она добавляет в открытые файлы; отметка — хеш строк, её печатает только просмотр (public_mirror.py --thread-lines)'
+  status: adopted
+  adopted_on: '2027-01-01'
+  change: scripts/thread_finish.sh
+  evidence:
+  - git:42f6a18
+  - tests/unit/test_thread_lifecycle.py
+  owner: исполнитель
+- id: C-234
+  date: '2026-12-31'
+  thread: token-waste
+  modules:
+  - memory_consolidation
+  - api_waste
+  event: 'После исправления повторов ночная уборка памяти снова спросила модель обо всех фактах, хотя новых было 7 из 117'
+  cost: 'две лишние ночи полных вопросов у двух тенантов; счётчик потерь показывал 0 повторов, нашла соседняя нить сверкой с базой'
+  cause: 'Ответ помнили по отпечатку пачки, а пачки режутся подряд: один новый или ушедший факт сдвигает границы всех следующих. Тест проверял только неизменный список, где границы не двигаются'
+  address:
+    kind: runtime
+    ref: memory_consolidation.py
+  subject:
+  - llm_output
+  outcome:
+    kind: check
+    text: 'Ответ помнят о каждом элементе, а не о пачке; тест добавляет один элемент в начало длинного списка и считает вызовы'
+  status: adopted
+  adopted_on: '2026-12-31'
+  change: memory_consolidation.py
+  evidence:
+  - tests/unit/test_memory_consolidation.py
+  owner: исполнитель
+- id: C-235
+  date: '2027-01-01'
+  thread: nutrition-homes
+  modules:
+  - clinical_kb
+  - problems_db
+  event: 'Починка чтения веса включила условие «низкий ИМТ», а оно подходит человеку, не тексту: ключ дубля у новых проблем медкарты стал бы общим, и вторая молча не дошла бы до человека'
+  cost: 'Слияние остановлено на трети прогона; в прод не ушло. Все тесты нити были зелёными'
+  cause: 'Список читателей собирали по имени функции чтения веса; читатели условия, которое она включает, в него не попали'
+  address:
+    kind: runtime
+    ref: problems_db.py
+  subject:
+  - writers_readers
+  outcome:
+    kind: check
+    text: 'Молчавшее чтение починено — до слияния старый и новый код гоняют на копии живой базы и сравнивают вывод всех, кто ниже по потоку, а не только прямых читателей'
+  status: adopted
+  adopted_on: '2027-01-01'
+  change: problems_db.py
+  evidence:
+  - tests/unit/test_nutrition_ground.py
+  owner: исполнитель
+- id: C-236
+  date: '2027-01-01'
+  thread: allergy-home
+  modules:
+  - problems_db
+  - profile_db
+  - patient_context
+  event: 'У запрета было два дома: закрытая запись медкарты и ответ «нет» в профиле; врачебные контексты читали «нет»'
+  cost: 'Три месяца врачебные контексты могли не видеть запрета; датчика не было'
+  cause: 'У одного факта было два дома, а опросник спрашивал «кроме документов»: «нет» значило «нового нет», а прочлось как «аллергий нет»'
+  address:
+    kind: runtime
+    ref: problems_db.py
+  subject:
+  - writers_readers
+  outcome:
+    kind: check
+    text: 'Запрет, связанный с безопасностью, читают из одного дома в любом статусе; отрицательный ответ человека не снимает запись, а становится вопросом'
+  status: adopted
+  adopted_on: '2027-01-01'
+  change: problems_db.py
+  evidence:
+  - tests/unit/test_allergy_home.py
   owner: исполнитель

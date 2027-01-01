@@ -1781,7 +1781,10 @@ def analytes_mentioned(text: str) -> set:
     low = _fold_homoglyphs(text.lower())
     found = set()
     for form, canon in _mention_index().items():
-        pat = (r"(?<![а-яёa-z0-9])" + re.escape(_fold_homoglyphs(form))
+        form = _fold_homoglyphs(form)
+        if form not in low:      # форм ~1600, кэш re — 512: без отсева каждый вызов собирал их заново
+            continue
+        pat = (r"(?<![а-яёa-z0-9])" + re.escape(form)
                + r"[а-яё]*(?![а-яёa-z0-9])")
         if re.search(pat, low):
             found.add(canon)

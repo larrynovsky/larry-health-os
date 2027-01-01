@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/constitutions.md sha256:3bd62d2ac3a5 -->
+<!-- translation-of: docs/explanation/constitutions.md sha256:d08e872d4345 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](constitutions.md)
@@ -7,12 +7,13 @@
 
 ## What changed
 
+- **Code catches contradictions with the facts** (`nutrition_ground_guards_text`, holds). All five constitutions and the council's food rules get the same facts from the database: the disease and its stage, surgeries and treatment with dates, whether treatment is under way, the weight category by BMI and where the weight went over the year, what was measured, what the person cannot do, what they asked not to be offered, which supplements are stopped. Code checks the finished text against the same list. If it still disagrees after two corrections, the previous version stays. Limit: the judge knows the topics in its dictionary and will miss the same thing said in other words.
 - **Short message after rebuild** (`brief_values_from_db`, open). Up to three "do" and "ask your doctor" items: values and dates are pulled from the database by code; the model does not write numbers. Nothing to do — one line; that is not called a failure.
-- **The "Nutrition" constitution sees the nutrition frame (07.10).** The frame is a code decision based on curated rules: energy, protein, restriction codes such as "caution with dumping" and "no lactose". Previously the model wrote about food without seeing the frame and could recommend a meal schedule that the frame excludes. Now the frame sits in the prompt as a constraint the text must not contradict. This is a request to the model, not a guard: code does not yet catch contradictions with the frame. (Paragraph corrected by hand: the model, when regenerated, called the change "a wording clarification".)
+- **The "Nutrition" constitution sees the nutrition frame (07.10).** The frame is a code decision based on curated rules: energy, protein, restriction codes such as "caution with dumping" and "no lactose". Previously the model wrote about food without seeing the frame and could recommend a meal schedule that the frame excludes. Now the frame sits in the prompt as a constraint the text must not contradict. Code does not compare the text with the whole frame; what it does catch is described above. (Paragraph corrected by hand: the model, when regenerated, called the change "a wording clarification".)
 
-- **The nutrition frame is a new rebuild input.** If the frame changes, only "Nutrition" is rebuilt; if something general changes, all five are rebuilt, as before.
+- **The nutrition frame is a new rebuild input.** If the frame changes, only "Nutrition" is rebuilt; if something general changes, including the person's bans, stopped supplements, diagnosis, surgeries, the weight category or its direction, all five are rebuilt.
 
-**Updated:** 2026-10-07
+**Updated:** 2027-01-01
 
 
 ## Why it exists

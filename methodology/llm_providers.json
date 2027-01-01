@@ -40,6 +40,14 @@
      "measured": "2026-11-29 (night_repair 3653b2ad, траты — «да» владельца): думает ПО УМОЛЧАНИЮ (без параметра — блок thinking, на трудной задаче ~80 токенов, на «чтении» до 376); выключить НЕЧЕМ: disabled, between_tools и enabled — 400 («use thinking.type.adaptive and output_config.effort»); adaptive принят; output_config.effort low снижает думание до ~20 токенов, но не до нуля (low/medium/high/xhigh/max; none и minimal — 400) — llm_client этот параметр пока не передаёт; temperature — 400 («deprecated for this model»). Профиль opus-5 не наследуется (05.10: 400 на disabled)",
      "temperature": "rejected"
     },
+    "claude-opus-5-6": {
+     "think": {
+      "type": "adaptive"
+     },
+     "no_think": null,
+     "measured": "2026-12-31 (синтетика, 56 вызовов): думает ПО УМОЛЧАНИЮ, когда задача того просит (без параметра — думание в 7 вызовах из 12, до 105 токенов; на восьми задачах «чтение» — 0), как с adaptive; выключить НЕЧЕМ: disabled, between_tools и enabled — 400 («use thinking.type.adaptive and output_config.effort»); output_config.effort low принят, none — 400; temperature — 400 («deprecated for this model»)",
+     "temperature": "rejected"
+    },
     "claude-haiku-4-5": {
      "think": {
       "type": "enabled",

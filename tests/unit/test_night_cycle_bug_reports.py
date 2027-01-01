@@ -60,7 +60,8 @@ def test_fix_closes_card_and_only_a_post_fix_fault_reopens_it(store, owner_weekl
     night_cycle._bug_reports_to_repair()
     assert "report:7f3a1c" in _cards()
     monkeypatch.setattr(night_cycle, "_bug_fixes",
-                        lambda: {"7f3a1c": {"commit": "abc1234", "fixed_in": "v0.2.6"}})
+                        lambda section="fixes": {"7f3a1c": {"commit": "abc1234", "fixed_in": "v0.2.6"}}
+                        if section == "fixes" else {})
     out = night_cycle._bug_reports_to_repair()
     assert out["bug_report_closed"] == 1 and "report:7f3a1c" not in _cards()
     rec = parked_decisions.get("report:7f3a1c")
@@ -98,3 +99,43 @@ def test_detail_from_writer_through_receiver_to_card(store, owner_weekly_journal
     summary = _cards()["report:" + g["fp"]]["summary"]
     assert "monthly_consilium:neurology:TimeoutError" in summary
     assert "123" not in summary and "private" not in summary
+
+
+def test_no_evidence_closes_honestly_and_returns_with_evidence(store, owner_weekly_journal, monkeypatch):
+    """31.12: причина не установлена и установить нечем. Закрытие обязано это сказать, а не «исправлено»,
+    держаться следующей ночью и сняться первым отчётом с версии, где улики есть."""
+    g = {"type": "none", "at": ["run_checks.pytest"], "n": 1, "fp": "7f3a1c"}
+    _send("0123456789abcdef:1", faults=[g], release="v0.2.5")
+    monkeypatch.setattr(night_cycle, "_bug_fixes", lambda section="fixes": {}
+                        if section == "fixes" else {"7f3a1c": {"evidence_from": "v0.2.7", "why": "имён нет"}})
+    monkeypatch.setattr(night_cycle, "_provider_refusal", lambda f: False)
+    parked_decisions.park("report:7f3a1c", "dev_fix", "карточка прошлой ночи")
+    assert night_cycle._bug_reports_to_repair()["bug_report_closed"] == 1
+    rec = parked_decisions.get("report:7f3a1c")
+    assert rec["decided_by"] == "not_on_desk" and "НЕ установлена" in rec["decision"]
+    assert "исправлено" not in rec["decision"]
+    night_cycle._bug_reports_to_repair()
+    assert _cards() == {}
+    _send("0123456789abcdef:2", faults=[dict(g, rel="v0.2.7")], release="v0.2.7")
+    night_cycle._bug_reports_to_repair()
+    assert "1 от 1 установок" in _cards()["report:7f3a1c"]["summary"]
+
+
+def test_provider_refusal_is_not_our_repair(store, owner_weekly_journal):
+    """31.12: 403 поставщика пять отчётов подряд стоял задачей на починку. 400 остаётся карточкой: бывает нашим."""
+    at = ["llm_client.py:create", "llm_client.py:_s"]
+    parked_decisions.park("report:aaaaaa", "dev_fix", "карточка прошлой ночи")
+    _send("0123456789abcdef:1", faults=[{"type": "PermissionDeniedError", "at": at, "n": 2, "fp": "aaaaaa"},
+                                        {"type": "BadRequestError", "at": at, "n": 2, "fp": "bbbbbb"},
+                                        {"type": "PermissionDeniedError", "at": ["other.py:f"], "n": 1, "fp": "cccccc"}])
+    night_cycle._bug_reports_to_repair()
+    assert set(_cards()) == {"report:bbbbbb", "report:cccccc"}
+    assert "ключу" in parked_decisions.get("report:aaaaaa")["decision"]
+
+
+def test_registry_sections_are_well_formed():
+    from bug_report import _FP, _SHAPES
+    fixes, blind = night_cycle._bug_fixes(), night_cycle._bug_fixes("no_evidence")
+    assert fixes and blind and not set(fixes) & set(blind)
+    for fp, r in blind.items():
+        assert _FP.fullmatch(fp) and _SHAPES["release"].fullmatch(r["evidence_from"]) and r["why"]

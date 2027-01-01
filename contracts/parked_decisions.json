@@ -6,7 +6,10 @@
     "record_decision",
     "sweep_defaults",
     "defer",
-    "get"
+    "get",
+    "drop_default",
+    "memory_lost",
+    "remember_size"
   ],
   "depends_on": [
     {

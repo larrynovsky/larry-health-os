@@ -104,15 +104,49 @@ def test_принял_и_пропал(w):
     assert len(w.told) == 1
 
 
-def test_новость_от_агента_начинает_срок_заново(w):
+def test_названная_помеха_начинает_срок_заново(w):
     w.cards["warn:a"] = card()
     w.go(); w.ack(); w.go(600)
     w.now += 2 * D
-    assert dd.wait_item("H1", "жду решения владельца о версии", now=w.now)[0] == 0
+    assert dd.wait_item("H1", "жду решения владельца о версии", "owner", now=w.now)[0] == 0
     w.go(2 * D)
     assert not w.letters("nudge") and not w.told
     w.go(D + 1)
     assert len(w.letters("nudge")) == 1
+
+
+def test_отписка_срок_не_сбрасывает(w):
+    """31.12: «не делал, задача не закрыта» каждую ночь начинало три дня заново, и владелец не узнавал ничего."""
+    w.cards["warn:a"] = card()
+    w.go(); w.ack(); w.go(600)
+    for _ in range(4):
+        w.now += D
+        code, said = dd.wait_item("H1", "Находка на месте. В этом проходе не делал, задача не закрыта.", now=w.now)
+        assert code == 0 and "срок не сдвинут" in said
+        w.go(600)
+    assert len(w.letters("nudge")) == 1 and len(w.told) == 1
+    assert "не делал" in dd.show(), "заметка хранится"
+
+
+def test_одна_и_та_же_помеха_сдвигает_срок_один_раз(w):
+    w.cards["warn:a"] = card()
+    w.go(); w.ack(); w.go(600)
+    for _ in range(5):
+        w.now += D
+        dd.wait_item("H1", "исправленной версии всё ещё нет", "outside", now=w.now)
+        w.go(600)
+    assert len(w.letters("nudge")) == 1 and len(w.told) == 1
+    assert dd.wait_item("H1", "теперь жду решения владельца", "owner", now=w.now)[1].endswith("срок идёт заново")
+
+
+def test_помеха_только_из_списка(w):
+    w.cards["warn:a"] = card()
+    w.go()
+    code, said = dd.wait_item("H1", "не делал, задача не закрыта", "потом", now=w.now)
+    assert code == 2 and "outside" in said and "не делал" not in dd.show()
+    assert dd.main(["wait", "H1", "жду ответа сайта", "outside"]) == 0
+    assert dd.main(["wait", "H1", "посмотрел ещё раз"]) == 0
+    assert dd.main(["close", "H1", "обновил библиотеку", "outside"]) == 2
 
 
 def test_непрочитанный_стол_не_закрывает_задачи_и_виден_владельцу(w):

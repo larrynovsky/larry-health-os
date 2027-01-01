@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/self_monitoring.md sha256:cb525b272a30 -->
+<!-- translation-of: docs/explanation/self_monitoring.md sha256:7bc75f900d65 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](self_monitoring.md)
@@ -6,6 +6,8 @@
 # Self-Monitoring: the System Watches Itself
 
 ## What Changed
+
+On 2026-12-31, writers that never call the task guard also got journal rows: the assessment schedule, hypotheses, the dashboard. The check for shared lab tests runs inside the task insert itself, with no model and no network; a pair without a finding is recorded as `unjudged` with the reason `det_only`, meaning "not judged", not "checked" (`task_pair_guard_is_shadow`). The contradiction check for two lab tasks no longer reads the "Source" and "Why" lines: a test named in the reason is not a request to take it (`open_lab_tasks_are_consistent`).
 
 On 2026-12-05, `check_vendor_formula_drift` got an entrance exam for pairs (owner's decision). A pair is judged only if its history shows a link: the share of 28-day windows on a weekly grid with a significant correlation (p < 0.05) is at least 0.75. A pair that fails is recorded as `not_monitorable` with numbers and no warning; if no pair is judged, the night report says so in one line, "монитор формулы вендора ничего не судит" (class standing, no repair card). Measured the same day: the five Oura pairs have 0.02–0.22 significant windows — none passes. Limit: a real weakening of a weak pair is not caught (with 28 points it is indistinguishable from noise), and a noisy episode in a judged pair's history lowers its threshold. (This item was written by hand.)
 

@@ -185,6 +185,7 @@ async def callback_mem_consolidation(update: Update, context: ContextTypes.DEFAU
     """Человек-гейт консолидации памяти (A): применить/отклонить SUPERSEDE.
       memcons_{id}_ok   — пометить факт устаревшим (valid_to, обратимо)
       memcons_{id}_skip — оставить как есть
+    У ADD («записать в память?») те же кнопки значат «да, записать» и «нет».
     Owner-check inline (CallbackQueryHandler не принимает filters=)."""
     if update.effective_chat is None or update.effective_chat.id != owner_chat_id():
         return
@@ -198,6 +199,13 @@ async def callback_mem_consolidation(update: Update, context: ContextTypes.DEFAU
     except ValueError:
         return
     import memory_consolidation as mc
+    if mc.proposal_action(pid) == "ADD" and parts[2] in ("ok", "skip"):
+        done = mc.apply_add(pid) if parts[2] == "ok" else mc.reject(pid)
+        reply = "memory.error.add_closed" if not done else (
+            "memory.reply.added" if parts[2] == "ok" else "memory.reply.not_added")
+        await query.edit_message_text(i18n.t(reply))
+        log.info(f"callback_mem_consolidation: ADD id={pid} {parts[2]} → {done}")
+        return
     if parts[2] == "ok":
         ok = mc.apply_supersede(pid)
         await query.edit_message_text(

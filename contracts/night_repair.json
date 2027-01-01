@@ -9,7 +9,15 @@
     "show_fix",
     "run_night",
     "repair_step",
-    "pick_cards"
+    "pick_cards",
+    "claims_of",
+    "defer_stale",
+    "lift_day_only",
+    "measure_fix",
+    "past_block",
+    "past_rejections",
+    "undefer_fix",
+    "unmeasured"
   ],
   "depends_on": [
     {

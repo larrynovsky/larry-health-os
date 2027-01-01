@@ -14,7 +14,8 @@
     "sent_count",
     "answered",
     "task_handover_times",
-    "publish_peers"
+    "publish_peers",
+    "visible_names"
   ],
   "depends_on": [
     {

@@ -25,12 +25,14 @@ import logging
 import os
 import re
 import uuid
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
 LOG_PATH = Path(__file__).parent / "logs" / "agent_api_spend.log"
 PRICES_PATH = Path(__file__).parent / "methodology" / "llm_prices.json"
 _RUN: "ContextVar[str | None]" = ContextVar("api_spend_run", default=None)
+_ITEMS: "ContextVar[list[str] | None]" = ContextVar("api_spend_items", default=None)
 
 
 def log_paths() -> list[Path]:
@@ -97,6 +99,17 @@ def run(name: str):
     return wrap
 
 
+@contextmanager
+def items(fps: "list[str]"):
+    """Вызовы внутри спрашивают о списке: fps — отпечатки его элементов. Без них сдвиг границ
+    пачки выглядит новым вопросом, хотя обо всех элементах ответ уже был (31.12.2026)."""
+    token = _ITEMS.set(list(fps))
+    try:
+        yield
+    finally:
+        _ITEMS.reset(token)
+
+
 def run_failed(reason: str) -> None:
     """Текущий прогон кончился ничем, хотя исключения наружу не вышло. Вне прогона — ничего."""
     if _RUN.get():
@@ -129,6 +142,8 @@ def log_call(agent: str, model: str, tokens_in: int = 0, tokens_out: int = 0,
             rec.update(extra)
         if _RUN.get():
             rec["run"] = _RUN.get()
+        if _ITEMS.get():
+            rec["items"] = _ITEMS.get()
         _append(rec)
     except Exception:  # silent-ok: log должен fail-silent
         pass

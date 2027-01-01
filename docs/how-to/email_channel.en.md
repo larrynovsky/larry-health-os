@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/email_channel.md sha256:93725e0d1c57 -->
+<!-- translation-of: docs/how-to/email_channel.md sha256:0c1615c765e2 -->
 **English** · [Русский](email_channel.md)
 
 # How-to: enable the email channel (once, five minutes)

@@ -92,4 +92,5 @@ fields:
     type: text
     max_len: 500
     aliases: [allergies, allergy, drug_allergies, аллергии, непереносимость]
+    # Дом — список проблем (domain=allergy); здесь остаётся только «нет», пока записей нет.
     readers: [patient_context.medical_frame_lines]

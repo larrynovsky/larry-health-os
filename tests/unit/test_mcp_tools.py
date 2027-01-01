@@ -98,7 +98,8 @@ def test_no_tool_chooses_tenant_or_path():
         assert not forbidden & set(t["inputSchema"].get("properties", {})), t["name"]
 
 
-def test_server_lists_and_calls_tools():
+def test_server_lists_and_calls_tools(monkeypatch):
+    monkeypatch.setattr(mcp_tools, "_cloud_memory_on", lambda: True)
     listed = health_mcp.rpc({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     assert {"ping", *mcp_tools.NAMES} == {t["name"] for t in listed}
     res = health_mcp.rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
@@ -121,7 +122,7 @@ def test_lab_results_prefer_substance_and_say_when_falling_back(fake_readers):
 
 
 def test_tools_layer_writes_nothing():
-    """Шаг 1 — только чтение: запись в память идёт отдельным кодом и только через «да» владельца.
+    """Запись — только через арбитра бота (hai_chat.remember_from_cloud), своей у слоя нет: там порог «долгое — после да».
     Сторож по тексту: вызов писателя (save_*/add_*/set_*) или SQL записи в слое инструментов — красный.
     Граница: ловит прямой вызов в этих двух файлах, а не запись внутри вызванного читателя *_db."""
     import pathlib
@@ -129,6 +130,7 @@ def test_tools_layer_writes_nothing():
         src = pathlib.Path(__file__).resolve().parents[2].joinpath(f).read_text(encoding="utf-8")
         hits = re.findall(r"\b(?:save|add|set|upsert|delete)_\w+\(|\b(?:INSERT|UPDATE|DELETE)\s", src)
         assert not hits, (f, hits)
+        assert re.findall(r"\bhai_chat\.(\w+)", src) in ([], ["remember_from_cloud", "remember_from_cloud"]), f
 # ── 07.10: одно окно с ботом ──
 def test_health_brief_is_the_bots_brief(monkeypatch):
     """Облако видит тот же бриф, что бот, — не второй читатель со своей сборкой."""
@@ -147,6 +149,8 @@ def test_nutrition_frame_marks_unapproved_rules(monkeypatch):
         {"payload": {"condition": {"label": "Состояние Y"}, "frame": {"energy": "gain"},
                      "evidence": {"source": "WCRF", "weight": "strong", "why": "минимум переработанного мяса"}},
          "created_at": "2026-10-01"}] if status == "shadow" else []))
+    monkeypatch.setitem(sys.modules, "nutrition_ground", types.SimpleNamespace(
+        for_tenant=lambda: {}, rule_contradictions=lambda p, g: []))
     text, err = mcp_tools.call("nutrition_frame", {})
     assert not err
     body = json.loads(text.split("\n", 1)[1])

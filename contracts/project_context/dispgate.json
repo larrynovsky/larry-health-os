@@ -2,7 +2,12 @@
   "module": "project_context/dispgate",
   "public": [
     "check",
-    "evaluate_new_modules"
+    "evaluate_new_modules",
+    "class_for",
+    "demands_for",
+    "perimeter_policy",
+    "touches_canon",
+    "unresolved_canon_names"
   ],
   "depends_on": [
     {

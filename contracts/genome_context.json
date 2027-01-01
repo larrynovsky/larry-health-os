@@ -2,7 +2,8 @@
   "module": "genome_context",
   "public": [
     "answer_trait_question",
-    "build_genetic_context_block"
+    "build_genetic_context_block",
+    "build_lifestyle_genome_block"
   ],
   "depends_on": [],
   "disposability": null,

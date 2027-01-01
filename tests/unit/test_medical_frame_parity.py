@@ -80,7 +80,7 @@ def test_empty_profile_declares_absence_and_prints_no_placeholders(db, clock, mo
     assert "возраст не указан" in ctx["консилиум (wellally)"]
 
 
-def test_allergies_line_declared_both_ways():
+def test_allergies_line_declared_both_ways(db):
     """27.09: рамка врача говорит об аллергиях всегда — сообщено или «не сообщены»."""
     from patient_context import medical_frame_lines
     assert any("не сообщены" in l and "Аллерги" in l for l in medical_frame_lines({}))

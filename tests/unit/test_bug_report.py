@@ -313,3 +313,16 @@ def test_pytest_detail_keeps_digits_in_test_names_but_not_parameters():
     ok = "run_checks.pytest:tests/integration/test_uc_a_03_hae_merge.py::test_apple_sleep_read_late_update_and_oura_shape"
     assert br._detail_token_ok(ok)
     assert not br._detail_token_ok("run_checks.pytest:tests/unit/test_x.py::test_y[7.4]")
+
+
+def test_pytest_detail_survives_names_the_pattern_rejected(tmp_path):
+    """31.12, report:fb6b2e: кириллица, заглавные, сбой сбора и «не запустился» отбрасывались целиком."""
+    ids = ["tests/unit/test_a.py::test_LDL_shape", "tests/unit/test_b.py::test_ответ_агента", "tests/unit/test_c.py",
+           "pytest-не-запустился"]
+    j = tmp_path / "f.jsonl"
+    j.write_text(json.dumps({"ts": datetime.now(timezone.utc).isoformat(), "where": "run_checks.pytest", "detail": ids}))
+    [g] = br.faults_from_journal(j)
+    assert g["detail"] == ["run_checks.pytest:" + v for v in (
+        ids[0], "tests/unit/test_b.py", "tests/unit/test_c.py", "pytest_not_started")]
+    assert br._fault_ok(g)
+    assert not br._detail_token_ok("run_checks.pytest:tests/unit/test_b.py::test_ответ_агента"), "приёмник строг"

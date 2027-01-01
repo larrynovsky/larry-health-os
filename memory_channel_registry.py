@@ -23,6 +23,8 @@ REGISTERED: dict[str, dict] = {
     "hai_core._ensure_history_table": {"verdict": "infra",  "note": "CREATE TABLE, не в промпт"},
     "hai_core.save_message":          {"verdict": "writer", "note": "INSERT транскрипта, пишет не читает"},
     "hai_core.get_history":           {"verdict": "dated",  "note": "SELECT→промпт; штамп из created_at (M2)"},
+    "hai_core.notes_last_day":        {"verdict": "infra",  "note": "COUNT за сутки, не в промпт"},
+    "hai_core.other_windows":         {"verdict": "dated",  "note": "SELECT→промпт; штамп из created_at, окно и срок (2027-01-01)"},
     "patient_context.pending_chat":   {"verdict": "dated",  "note": "SELECT→промпт; штамп из created_at (M5)"},
 }
 

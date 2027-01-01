@@ -2945,9 +2945,11 @@ def check_arbiter_liveness():
     .updated_at, UTC, сравним с conversation_history.created_at). warn, не fail."""
     import health_db as _db
     from datetime import datetime, timedelta
+    import hai_core
+    hai_core._ensure_history_table()          # origin: реплики из облака разбирает не этот арбитр
     with _db.get_conn() as conn:
         row = conn.execute(
-            "SELECT MAX(created_at) FROM conversation_history WHERE role='user'"
+            "SELECT MAX(created_at) FROM conversation_history WHERE role='user' AND origin='bot'"
         ).fetchone()
         last_user = row[0] if row else None
         hb = conn.execute(
@@ -4979,12 +4981,12 @@ def check_norm_kind_unclassified():
 def check_norm_documents_fresh():
     """Норма — реплика внешнего документа; единственная ось согласованности — устаревание,
     и она требует pull: раз в next_check датчик спрашивает удалённое состояние (sha256 файла
-    CTCAE / max(updated_at) EFLM) и сравнивает с записанным. Изменилось → красное с обоими
+    CTCAE) и сравнивает с записанным. Изменилось → красное с обоими
     состояниями: человек (врач в контуре) видит, что документ сменился, машина норму не
     переписывает. next_check прошёл, а проверки не было → красное. Сети нет → WARN (§14),
-    не тишина. Документы без URL-состояния (DOI гайдлайнов) — проверка версии руками,
-    датчик только напоминает по next_check."""
-    from datetime import date as _d, timedelta as _td
+    не тишина. Документы без URL-состояния (DOI гайдлайнов, EFLM) — сверка руками,
+    датчик напоминает по next_check, пока её не отметят record_norm_check."""
+    from datetime import date as _d
     import norm_documents
     today = str(_d.today())
     red, out = [], {}
@@ -4992,36 +4994,38 @@ def check_norm_documents_fresh():
         cols = {r[1] for r in conn.execute("PRAGMA table_info(norm_documents)")}
         if "remote_state" not in cols:
             assert False, "norm_documents без remote_state — миграция не прошла"
-        rows = conn.execute("SELECT id, url, sha256, next_check, last_check, remote_state, next_check_days "
-                            "FROM norm_documents").fetchall()
-        for r in rows:
-            rid = r["id"]
-            due = (r["next_check"] or today) <= today
-            if not due:
-                out[rid] = "ok"
+        rows = conn.execute("SELECT id, next_check, remote_state FROM norm_documents").fetchall()
+    for r in rows:
+        rid = r["id"]
+        due = (r["next_check"] or today) <= today
+        if not due:
+            out[rid] = "ok"
+            continue
+        doc = next((d for d in norm_documents.DOCUMENTS if d["id"] == rid), None)
+        if doc is None:
+            red.append(f"{rid}: в БД есть, в реестре нет")
+            continue
+        try:
+            state = norm_documents.remote_state(doc)
+        except Exception as e:  # noqa: BLE001 — сеть: громко, но не красное
+            warn(f"документ {rid}: удалённое состояние недоступно", str(e)[:120])
+            out[rid] = "unreachable"
+            continue
+        if state is None:
+            if doc["local"] and not (norm_documents.ROOT / doc["local"]).exists():
+                out[rid] = "absent"           # копии у установки нет — сверять нечего
                 continue
-            doc = next((d for d in norm_documents.DOCUMENTS if d["id"] == rid), None)
-            if doc is None:
-                red.append(f"{rid}: в БД есть, в реестре нет")
-                continue
-            try:
-                state = norm_documents.remote_state(doc)
-            except Exception as e:  # noqa: BLE001 — сеть: громко, но не красное
-                warn(f"документ {rid}: удалённое состояние недоступно", str(e)[:120])
-                out[rid] = "unreachable"
-                continue
-            if state is None:
-                warn(f"документ {rid}: версия проверяется руками (DOI без тела)", f"next_check был {r['next_check']}")
-                out[rid] = "manual"
-                continue
-            baseline = r["remote_state"]      # тот же вид состояния, что remote_state (local_state при регистрации)
-            conn.execute("UPDATE norm_documents SET last_check=?, next_check=?, remote_state=COALESCE(remote_state, ?) WHERE id=?",
-                         (today, str(_d.today() + _td(days=int(r["next_check_days"] or 30))), state, rid))
-            if baseline and state != baseline:
-                red.append(f"{rid}: удалённое состояние изменилось ({baseline[:16]}… → {state[:16]}…)")
-                out[rid] = "changed"
-            else:
-                out[rid] = "checked"
+            warn(f"документ {rid}: пора сверить руками", f"срок был {r['next_check']}; порядок — "
+                 "docs/reference/norm_documents.md, «Сверка руками»")
+            out[rid] = "manual"
+            continue
+        baseline = r["remote_state"]      # тот же вид состояния, что remote_state (local_state при регистрации)
+        db.record_norm_check(rid, state)
+        if baseline and state != baseline:
+            red.append(f"{rid}: удалённое состояние изменилось ({baseline[:16]}… → {state[:16]}…)")
+            out[rid] = "changed"
+        else:
+            out[rid] = "checked"
     assert not red, "документы нормы изменились: " + "; ".join(red) + \
         " — скачай новую версию, snapshot, диф в коммите; норму машина не переписывает"
     return out
@@ -6221,7 +6225,7 @@ def check_task_guard_blindness(conn=None, now=None):
              f'{share:.1%} > {threshold:.1%}; unjudged по reason: '
              + json.dumps(snapshot['unjudged'], ensure_ascii=False, sort_keys=True))
     unconfigured = sum(snapshot['unjudged'].get(k, 0) for k in ('not_configured', 'empty_key'))
-    if snapshot['new_tasks'] and snapshot['pairs'] and unconfigured == snapshot['pairs']:
+    if snapshot['new_tasks'] and snapshot['model_pairs'] and unconfigured == snapshot['model_pairs']:
         warn('теневой сторож задач: все пары без настройки', 'not_configured/empty_key за последние 7 дней')
     if snapshot['sources_without_journal']:
         warn('теневой сторож задач: источники без журнала',
@@ -8439,7 +8443,7 @@ _LLM_TRACTS_KNOWN = {
     "cbcr_hypothesis", "checkin_agent", "consult_prep",
     "food_rule_generator", "generate_constitutions", "genome_context",
     "genome_update_agent", "gp_agent", "hai_core", "hypothesis_consilium_eval",
-    "import_medical_events", "lab_extractor", "lab_schedule_extractor",
+    "import_medical_events", "lab_schedule_extractor",
     "model_health_check", "monthly_consilium", "night_investigator", "task_agent",
     "treatment_extractor", "wellally_consult",
 }

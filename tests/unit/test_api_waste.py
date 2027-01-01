@@ -45,6 +45,22 @@ def test_first_question_may_be_from_last_week(journal):
     assert w["total"] == pytest.approx(3) and w["waste"] == pytest.approx(3)
 
 
+def test_shifted_batch_of_known_items_is_waste(journal):
+    """31.12.2026: границы пачек сдвинулись, запросы стали другими, и счёт показал 0 повторов."""
+    journal(call(3, fp="q1", items=["a", "b"]), call(3, fp="q2", items=["c", "d"]),
+            call(2, fp="q3", items=["new", "a"]), call(2, fp="q4", items=["b", "c"]))
+    w = api_waste.week(NOW)
+    assert w["by_task"] == {("m.task", "repeat"): [1, pytest.approx(3)]}
+
+
+def test_items_reach_the_journal():
+    with spend.items(["a", "b"]):
+        spend.log_call("m.task", MODEL, 1, 1)
+    spend.log_call("m.task", MODEL, 1, 1)
+    rows = [json.loads(line) for line in spend.LOG_PATH.read_text().splitlines()]
+    assert [r.get("items") for r in rows] == [["a", "b"], None]
+
+
 @pytest.mark.parametrize("rows", [
     [call(6.9), call(0.1)],                                          # законно раз в неделю
     [call(2, task="llm_admission._call"), call(1, task="llm_admission._call")],

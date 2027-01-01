@@ -7,6 +7,8 @@ behavior-preserving пины: «как есть» ≠ «как правильн�
 """
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import health_db
 
 
@@ -52,7 +54,8 @@ def test_get_all_lab_dates_sorted_distinct(db):
 
 
 def test_future_periods_includes_future_only(db):
-    db.add_period("future", start_date="2027-01-01", active=1)
+    # От сегодняшней: записанная датой «2027-01-01» перестала быть будущей 01.01.2027.
+    db.add_period("future", start_date=(date.today() + timedelta(days=365)).isoformat(), active=1)
     db.add_period("past", start_date="2020-01-01", active=1)
     names = {p["name"] for p in health_db.future_periods()}
     assert "future" in names

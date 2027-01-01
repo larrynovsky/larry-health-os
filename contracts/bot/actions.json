@@ -11,7 +11,8 @@
     "ask",
     "handle_reply",
     "reply_verb",
-    "register"
+    "register",
+    "clear_markup"
   ],
   "depends_on": [
     {

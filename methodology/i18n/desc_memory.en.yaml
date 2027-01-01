@@ -16,6 +16,9 @@
 022ddaa22978:
   ru: Возвращает {domain, title, body_md, generated_at, source_version} или None.
   en: Returns {domain, title, body_md, generated_at, source_version} or None.
+02a0b4efcbac:
+  ru: 'Задачи, которые человек уже держит в голове: открытые, отложенные и — если окно'
+  en: 'Tasks the person already holds in mind: open, deferred, and — if the window'
 030d8adf0a42:
   ru: 'context_gate_orphan: каждый scheduled-производитель покрыт датчиком или'
   en: 'context_gate_orphan: every scheduled producer is covered by a sensor or'
@@ -52,6 +55,9 @@
 06aef27e8290:
   ru: Ежемесячный отчёт с проверкой витальных метрик и задачами.
   en: Monthly report with vital metrics check and tasks.
+06b6d4ad4d7e:
+  ru: 'Сколько реплик окна записано за сутки: потолок записи из облака (каждая — вызов модели).'
+  en: 'How many window messages are recorded per day: ceiling for cloud records (each is a model call).'
 075973687b12:
   ru: True если чекин завис без завершения дольше ttl_hours часов.
   en: True if a check-in has stalled without completion for longer than ttl_hours hours.
@@ -214,6 +220,9 @@
 17f283957e70:
   ru: problems_db.py — доменный модуль problems. Вынесен из health_db.py (Поток C, strangler-фасад).
   en: problems_db.py — domain module for problems. Extracted from health_db.py (Stream C, strangler façade).
+183e37eca734:
+  ru: Аллергии одной строкой с пометкой статуса и основанием. None — записей нет.
+  en: Allergies in a single line with status label and basis. None — no records.
 185f99ace59b:
   ru: Полная лаб-история с пометкой давности по effective-сроку валидности.
   en: Full lab history with recency annotation by effective validity period.
@@ -289,6 +298,9 @@
 20561b528b9b:
   ru: 'литература: literature_search партнёра'
   en: 'literature: partner literature_search'
+20bc71bf1df9:
+  ru: 'Все аллергии медкарты в ЛЮБОМ статусе: закрытая запись — не то же, что снятая врачом аллергия.'
+  en: 'All medical record allergies in ANY status: a closed record is not the same as an allergy removed by a doctor.'
 20ea02bc417f:
   ru: 'Возвращает {domain: [keyword,...]}. Special key ''__full__'' содержит'
   en: 'Returns {domain: [keyword,...]}. Special key ''__full__'' contains'
@@ -379,6 +391,9 @@
 2a08b44f8a63:
   ru: Очередь человека движется. Непустая очередь без движения = потерянные
   en: Human queue is moving. Non-empty queue without movement = lost
+2a2300f877a0:
+  ru: Слова человека об аллергиях → медкарта. Названное становится предложением (в медкарту пишет только
+  en: Person's words about allergies → medical record. Whatever is named becomes a suggestion (only written to the medical record by
 2a2f3b25ef3a:
   ru: hypotheses_db.py — доменный модуль hypotheses. Вынесен из health_db.py (Поток C, strangler-фасад).
   en: hypotheses_db.py — domain module for hypotheses. Extracted from health_db.py (Stream C, strangler facade).
@@ -532,6 +547,9 @@
 38c0c6dca76c:
   ru: '{id_новой: {verdict, ids, reason}} для каждой новой задачи, которую судья рассудил.'
   en: '{new_id: {verdict, ids, reason}} for each new task the judge has ruled on.'
+38e221a96b76:
+  ru: 'Запись из облачного окна (Claude, ChatGPT): тот же арбитр, что у бота. Разовое пишется само'
+  en: 'A record from a cloud window (Claude, ChatGPT): the same arbiter as for the bot. One-time entries write themselves.'
 38f53baa416f:
   ru: Отмечает что результат доставлен в Telegram.
   en: Marks that the result has been delivered to Telegram.
@@ -697,6 +715,9 @@
 49c336c426cc:
   ru: '29.09: миграция дописана (было 27 на 2026-08-03, 23 на 29.09)'
   en: '29.09: migration completed (was 27 on 2026-08-03, 23 on 29.09)'
+49ff6c593731:
+  ru: 'Отметка «документ нормы сверен сегодня» — единственный писатель last_check/next_check: её ставят'
+  en: 'Flag ''norm document verified today'' — the sole writer of last_check/next_check: it sets them'
 4a46ae822ed5:
   ru: 'Назывной долг канона не растёт: строка из документа живёт под своим именем.'
   en: 'Canon''s nominal debt does not grow: a row from a document lives under its own name.'
@@ -1321,9 +1342,6 @@
 82b9dfa8ee21:
   ru: Синхронизация Oura у каждого тенанта (решение владельца 06.12; §14, абзац «датчик потока
   en: Oura sync at each tenant (owner decision 06.12; §14, paragraph «flow sensor»
-82ea9672754b:
-  ru: Импортирует pending_labs JSON в lab_results после Telegram-подтверждения.
-  en: Imports pending_labs JSON into lab_results after Telegram confirmation.
 831cf188f692:
   ru: 'FAIL: снятый онко-литерал вернулся в промпт-билдер (нить diagnosis-hardcode).'
   en: 'FAIL: a removed onco-literal has returned to a prompt-builder (thread diagnosis-hardcode).'
@@ -1552,6 +1570,9 @@
 9a7bcb20920b:
   ru: хуки исполняемы на диске (§14)
   en: hooks are executable on disk (§14)
+9a93e51ea971:
+  ru: Что человек сказал Claude и ChatGPT — боту, с пометкой окна, датой и сроком.
+  en: What the user said to Claude and ChatGPT — to the bot, with window label, date and deadline.
 9ad05da2569e:
   ru: 'Полный цикл: извлечь задачи → создать ремайндеры → форматировать краткое сообщение.'
   en: 'Full cycle: extract tasks → create reminders → format brief message.'
@@ -1684,6 +1705,9 @@ a77a52e4f862:
 a7c20cbf1445:
   ru: HRV из ночных сессий — берём average_hrv из long_sleep.
   en: HRV from night sessions — take average_hrv from long_sleep.
+a7c365ee8365:
+  ru: 'Потолок — на КАЖДОЕ окно отдельно: иначе записи из облака вытесняли бы разговор с ботом.'
+  en: 'The ceiling applies to EACH window separately: otherwise cloud records would displace the conversation with the bot.'
 a8a436beb34a:
   ru: Синхронная обёртка для скриптов и cron.
   en: Synchronous wrapper for scripts and cron.
@@ -1747,9 +1771,6 @@ aca25bba758d:
 ad127f97843e:
   ru: Детерминированная рекомендация по шагам на день.
   en: Deterministic step recommendation for the day.
-ad435fc7bf3f:
-  ru: Импортирует все файлы из папки biochemical/.
-  en: Imports all files from the biochemical/ folder.
 ad8a61879b31:
   ru: '{raw_name.lower(): canonical} по ВСЕМ форматам — глоссарий для промоута.'
   en: '{raw_name.lower(): canonical} across ALL formats — glossary for promotion.'
@@ -1789,6 +1810,9 @@ b0b77520015a:
 b0d0033aba43:
   ru: 'Дата документа — от надёжного признака к угадыванию:'
   en: 'Document date — from reliable signal to best-guess fallback:'
+b124c4039203:
+  ru: 'Сверка новой задачи с открытыми БЕЗ модели и сети, в транзакции вставки: для писателей, которые'
+  en: 'Matching a new task against open ones WITHOUT model and network, within the insert transaction: for writers that'
 b1378e8fda3d:
   ru: readiness завтра
   en: readiness tomorrow
@@ -1897,9 +1921,6 @@ b9f3a57d798d:
 ba11d695025b:
   ru: 'WARN: КТО в периметре считает корреляцию — объявлен либо находка.'
   en: 'WARN: WHO inside the perimeter computes correlation — is declared or is a finding.'
-ba2b5ace88af:
-  ru: 'Задачи, которые человек уже держит в голове: открытые, отложенные и СНЯТЫЕ им'
-  en: 'Tasks already held in the person''s head: open, deferred, and DISMISSED by them.'
 ba30849b7942:
   ru: Вставляет или обновляет запись в реестре.
   en: Inserts or updates a record in the registry.

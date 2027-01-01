@@ -2,7 +2,12 @@
   "module": "calendar_client",
   "public": [
     "format_calendar_context",
-    "get_travel_events"
+    "get_travel_events",
+    "horizon_date",
+    "is_birthday",
+    "parse_events",
+    "snap_at_label",
+    "travel_absence_line"
   ],
   "depends_on": [],
   "disposability": null,

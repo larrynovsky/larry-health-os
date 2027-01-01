@@ -1,4 +1,4 @@
-<!-- translation-of: USE_CASES.md sha256:59ef1e04c67a -->
+<!-- translation-of: USE_CASES.md sha256:9ba4f480996f -->
 **English** · [Русский](USE_CASES.md)
 
 # USE_CASES.md — Larry Health OS use cases

@@ -2,7 +2,9 @@
   "module": "night_cycle",
   "public": [
     "run",
-    "standing_count"
+    "standing_count",
+    "main",
+    "owner_card"
   ],
   "depends_on": [
     {

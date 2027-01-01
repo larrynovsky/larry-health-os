@@ -62,10 +62,11 @@ def medical_frame_lines(med: dict | None = None) -> list[str]:
     try:
         import problems_db
         probs = [p["title"] for p in problems_db.get_problem_list() or []
-                 if p.get("title") and p.get("status") != "resolved"]
+                 if p.get("title") and p.get("status") != "resolved" and p.get("domain") != "allergy"]
+        recorded = problems_db.allergies_text()
     except Exception as e:
         log.warning(f"medical_frame_lines: список проблем недоступен: {e}")
-        probs = None
+        probs = recorded = None
     dx = med.get("diagnosis")
     out = []
     if not is_unset(dx):
@@ -78,9 +79,15 @@ def medical_frame_lines(med: dict | None = None) -> list[str]:
         out.append("Диагноз и проблемы со здоровьем: не сообщены (в профиле и в списке проблем пусто)")
     # Аллергии (решение владельца 27.09: спросить у человека один раз). Не спрошено — сказано,
     # а не спрятано: «аллергий нет» и «не спрашивали» врач читает по-разному.
+    # Записи медкарты первичны и видны в любом статусе; «нет» со слов говорит только там, где записей нет.
     allergies = med.get("allergies")
-    out.append(f"Аллергии и непереносимости (со слов): {allergies}" if not is_unset(allergies)
-               else "Аллергии и непереносимости: не сообщены")
+    if recorded:
+        out.append(f"Аллергии и непереносимости: {recorded}")
+    elif probs is None:
+        out.append("Аллергии и непереносимости: медкарта НЕ ПРОЧИТАНА, «нет» считать нельзя")
+    else:
+        out.append(f"Аллергии и непереносимости (со слов): {allergies}" if not is_unset(allergies)
+                   else "Аллергии и непереносимости: не сообщены")
     return out
 
 
@@ -390,6 +397,13 @@ def _ttl_keep(s: dict, transient_ttl_days: int | None) -> bool:
     return not (age is not None and age > transient_ttl_days)
 
 
+def _window_mark(s: dict) -> str:
+    """Откуда запись, если не от бота: «(из Claude) »."""
+    import memory_facts_db
+    name = memory_facts_db.WINDOWS.get(s.get("origin") or "")
+    return f"(из {name}) " if name else ""
+
+
 def _route_notes(states: list, transient_ttl_days: int | None = 7):
     """Ф2/Ф3 — ЧИСТАЯ функция маршрутизации (тестируется без БД, зовётся датчиком).
     Делит заметки на (current, history) по temporal_class: transient → история, старше TTL →
@@ -400,7 +414,7 @@ def _route_notes(states: list, transient_ttl_days: int | None = 7):
         eff = _effective_class(s)
         if not _ttl_keep(s, transient_ttl_days):
             continue  # Ф3: transient старше TTL уходит из подачи (в БД цел для трендов).
-        line = f"- {_age_label(s.get('valid_from'))}{s.get('value')}"
+        line = f"- {_age_label(s.get('valid_from'))}{_window_mark(s)}{s.get('value')}"
         (history if eff == "transient" else current).append((eff, line))
     return current, history
 
@@ -474,7 +488,7 @@ def brief_notes(days: int = 2, transient_ttl_days: int | None = 7) -> tuple[str,
     for s in states[:8]:
         if not _ttl_keep(s, transient_ttl_days):
             continue
-        line = f"- {_age_label(s.get('valid_from'))}{s.get('value')}"
+        line = f"- {_age_label(s.get('valid_from'))}{_window_mark(s)}{s.get('value')}"
         # Квитанция положена ровно один раз и только выведенному системой. Всё
         # остальное — фон: и его собственные слова (_OWNER_SAID), и уже отквитанченное,
         # и машинные источники (device_gps/backfill), про которые у брифа свои каналы.
@@ -534,9 +548,12 @@ def pending_chat(max_msgs: int = 6, max_hours: int = 12) -> str:
             cutoff = hb[0] if hb and hb[0] else floor
             if cutoff < floor:        # арбитр давно молчит → ограничим окном max_hours
                 cutoff = floor
+            # у базы, где бот ещё не писал после выкатки, колонки origin нет — там всё его
+            own = "AND origin='bot' " if any(
+                r[1] == "origin" for r in c.execute("PRAGMA table_info(conversation_history)")) else ""
             rows = c.execute(
                 "SELECT content, created_at FROM conversation_history "
-                "WHERE role='user' AND created_at > ? "
+                f"WHERE role='user' {own}AND created_at > ? "
                 "ORDER BY created_at DESC LIMIT ?",
                 (cutoff, max_msgs),
             ).fetchall()

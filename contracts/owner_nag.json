@@ -1,7 +1,10 @@
 {
   "module": "owner_nag",
   "public": [
-    "run"
+    "run",
+    "engineering_queue_line",
+    "owner_gates",
+    "ring_after_cycle"
   ],
   "depends_on": [
     {

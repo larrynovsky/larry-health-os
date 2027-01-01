@@ -130,7 +130,7 @@ fswatch ~/iCloud/health/ (рекурсивно)
 - JPEG/PNG в папке health/ watcher'ом **не обрабатываются** — только PDF
 
 **Результат импорта:**
-- Лабораторные анализы: JSON в `data/biochemical/` → `import_all_biochemical()` → `lab_results`
+- Лабораторные анализы: документ → распознавание → `lab_results_staging` → ревью → `lab_promote` → `lab_results`
 - Клинические документы: `consultations` (дата, specialist_type, key_findings, source_file)
 - Биопсии, патология, эндоскопия: `consultations` с соответствующим specialist_type
 

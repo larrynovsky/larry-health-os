@@ -2,7 +2,8 @@
   "module": "owner_gate",
   "public": [
     "requires_owner",
-    "silence_default_allowed"
+    "silence_default_allowed",
+    "owner_is_the_oracle"
   ],
   "depends_on": [],
   "disposability": {

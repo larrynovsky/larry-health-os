@@ -9,7 +9,15 @@
     "is_model_not_found",
     "profiles",
     "provider",
-    "provider_title"
+    "provider_title",
+    "answer_text",
+    "call_timeout",
+    "is_transient",
+    "measured",
+    "reasoning_reserve",
+    "safe_cause",
+    "task_mode",
+    "thinking_profile"
   ],
   "depends_on": [
     {

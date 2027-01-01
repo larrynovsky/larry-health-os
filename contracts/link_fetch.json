@@ -3,7 +3,8 @@
   "public": [
     "parse",
     "enqueue",
-    "process_requests"
+    "process_requests",
+    "display_filename"
   ],
   "depends_on": [
     {

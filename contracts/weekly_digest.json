@@ -12,7 +12,11 @@
     "block_reason",
     "current_week",
     "tenant_tag",
-    "main"
+    "main",
+    "alarm",
+    "text_for",
+    "thread_last_activity",
+    "translation_problems"
   ],
   "depends_on": [
     {

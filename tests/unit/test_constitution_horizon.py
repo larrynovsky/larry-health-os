@@ -119,7 +119,15 @@ def test_constitution_does_not_call_single_draw_or_specialized_blocks():
 
 # ── (4) чат в промпт не идёт ─────────────────────────────────────────────────
 
-def test_chat_block_not_in_constitution_prompt(monkeypatch):
+@pytest.fixture
+def no_ground(monkeypatch):
+    """Опора о фактах здесь не предмет: пустая, чтобы тест не шёл в базу."""
+    import nutrition_ground
+    monkeypatch.setattr(nutrition_ground, "for_tenant", lambda conn=None: {
+        "constraints": set(), "micro": set(), "impossible": [], "bans": [], "stopped": [], "labs": {}, "weight": None})
+
+
+def test_chat_block_not_in_constitution_prompt(monkeypatch, no_ground):
     import patient_context
 
     def _boom():
@@ -142,7 +150,7 @@ def test_chat_block_not_in_constitution_prompt(monkeypatch):
     assert "ГОРИЗОНТ (365 дней)" in seen["p"]
 
 
-def test_generation_refuses_to_save_after_second_violation(monkeypatch):
+def test_generation_refuses_to_save_after_second_violation(monkeypatch, no_ground):
     """Оракул вывода стоит в цепочке: два нарушения подряд → None (сбой, не пропуск)."""
     monkeypatch.setattr(gc, "_get_snp_data", lambda cfg: {"bad": [{"rsid": "rs1", "gene": "PER3",
                         "significance": "risk factor", "clinical_summary": "s"}], "good": [], "unknown": []})

@@ -2,7 +2,15 @@
   "module": "scripts/public_mirror",
   "public": [
     "export",
-    "main"
+    "main",
+    "codeql_verdict",
+    "dependabot_verdict",
+    "release",
+    "suspicious_lines",
+    "thread_gate",
+    "thread_lines",
+    "uncredited",
+    "unread_public"
   ],
   "depends_on": [
     {
@@ -17,7 +25,7 @@
     "verdict": "disposable",
     "items": {
       "D1": "один домен — разложить публичную зону коммита в клон зеркала и закоммитить; что публично, решает pii_census по publication_zones.yaml, не этот модуль.",
-      "D2": "два входа: export(ref, dest, root) — чистая раскладка; main — клон, коммит, отправка по флагу.",
+      "D2": "входы: thread_gate(branch, read) — новые открытые строки нити и суд их отметки; export(ref, dest, root) — чистая раскладка; main — клон, коммит, отправка по флагу.",
       "D3": "одна зависимость — pii_census.public_files_at; плюс git и stdlib tarfile.",
       "D4": "около 70 строк, треть — докстринг. Разбивать нечего.",
       "D5": "tests/unit/test_public_mirror.py: приватное и незакоммиченное не уезжают, удалённое в работе удаляется в зеркале, .git зеркала цел.",

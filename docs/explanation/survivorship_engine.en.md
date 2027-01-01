@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/survivorship_engine.md sha256:6969bec5c1fb -->
+<!-- translation-of: docs/explanation/survivorship_engine.md sha256:62870bc85d38 -->
 **English** · [Русский](survivorship_engine.md)
 
 # Survivorship extension — architecture

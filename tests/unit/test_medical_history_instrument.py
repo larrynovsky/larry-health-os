@@ -16,5 +16,5 @@ def test_task_to_profile_roundtrip(db, monkeypatch, tmp_path):
     ad.answer(sid, "allergies", "пенициллин")
     reply, _, done = ad.answer(sid, "other_conditions", "нет")
     assert done
-    assert hdb.get_patient_profile()["medical.allergies"] == "пенициллин"
+    assert "пенициллин" in hdb.get_profile_context()["medical"]["allergies"]
     assert db.fetchall("SELECT 1 FROM lab_results WHERE source LIKE 'instrument:%'") == []

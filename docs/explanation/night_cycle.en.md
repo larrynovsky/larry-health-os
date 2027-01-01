@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/night_cycle.md sha256:897714abbdfc -->
+<!-- translation-of: docs/explanation/night_cycle.md sha256:f312f9188d22 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](night_cycle.md)
@@ -6,6 +6,10 @@
 # Nightly Decision Pipeline: a Finding Gets a Name, a Class, and a Deadline
 
 ## What Changed
+
+- **A non-answer no longer moves the deadline** (`agent_reply_is_not_a_result`, claim edit, owner decision 31.12; the invariant is open). Example: four nights in a row the agent wrote "not done, task not closed", and each note restarted the three days — the owner heard nothing. Now only a named obstacle moves the deadline: waiting for the owner, for an outside party, or for another thread. Each one counts once per task. Limit: the guard does not judge whether the obstacle is true. (This item was written by hand.)
+
+- **A report card can also close without a fix, but it says so plainly** (`bug_card_closed_by_fix`, claim edit). Two cases: the cause was not established because reports from an old release carry no evidence — the card returns with the first report that has it; the model provider refused the installation's key — there is nothing for us to repair, and the person gets a line about it. (This item was written by hand.)
 
 - **A failed source of findings becomes a finding itself, and thread dates are available without git** (`absence_of_events_is_a_finding`, claim edit). Example: since 30 September the "stalled thread" source had failed every night because the container has no git, and for 90 nights only a log line said so. Now the rollout puts the dates into the image, and a source that fails two nights in a row gets an engineering-queue card. No more than five thread questions are on the table at once. Limits: a source that ran and returned emptiness instead of the truth is not visible this way; the dates stand still while the rollout does. (This item was written by hand.)
 
@@ -16,7 +20,7 @@
 
 - **A report card is closed by a fix; a recurrence is judged by the failure version** (`bug_card_closed_by_fix`, new invariant, holds). Example: the failure arrived from v0.2.6, the fix was released in v0.2.7 — card closed; the same failure arrived again from v0.2.6 — the card is not reopened, the old version is still running for that person; it arrived from v0.2.7 — the card is reopened, the fix did not work. Limit: failure version is carried only by reports from v0.2.7. (This item was written by hand.)
 
-**Updated:** 2026-12-30
+**Updated:** 2026-12-31
 
 
 ## Why It Exists
@@ -77,6 +81,8 @@ All described commitments hold as of today. But "holds" and "verified everywhere
 **A sensor that described an inability to judge in its own words will become a question again.** The system recognizes "cannot check here" by exact text from a single place. A sensor that deviates from that text will not be recognized.
 
 **The engineering queue is visible once a week and only as a line.** It has no separate age guard: if the queue grows and the owner does not open the table, the system does not signal this.
+
+**A stalled-work card leaves the desk by itself.** Closing the thread or new movement on it removes the card, and the record says which. At most five such cards are on the desk, old ones included.
 
 **A failure of a source of findings is caught by its error.** A source that ran without an error but saw nothing gets no card. And thread dates inside the container are a snapshot taken at rollout: while the rollout stands still, so do they.
 

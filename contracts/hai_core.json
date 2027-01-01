@@ -8,7 +8,14 @@
     "get_system_prompt",
     "model_chain",
     "pick_from_chain",
-    "save_message"
+    "save_message",
+    "admitted_models",
+    "answer_language",
+    "default_model",
+    "model_for",
+    "with_answer_language",
+    "other_windows",
+    "notes_last_day"
   ],
   "depends_on": [
     {

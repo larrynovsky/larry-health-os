@@ -21,6 +21,13 @@ def main():
                 print("  обход (осознанно, пропускает ВСЕ хуки): git commit --no-verify")
                 sys.exit(3)
         return
+    if cmd=="surface":
+        # Поверхность всех сайдкар-контрактов против кода (31.12). Корень — аргумент или cwd;
+        # тем же вызовом его гоняют тесты соседних проектов на этом движке.
+        from project_context import surface
+        text, code = surface.surface_report(a[1] if len(a) > 1 else ".")
+        print(text)
+        sys.exit(code)
     if cmd=="lessons":
         # Дом уроков проекта (project_context/lessons.py): корень — --root или git-корень cwd,
         # чтобы ритуалы звали одну и ту же команду из любого проекта.

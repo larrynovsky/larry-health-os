@@ -10,7 +10,10 @@
     "public_files_at",
     "is_public_export",
     "main",
-    "owner_literals"
+    "owner_literals",
+    "genotype_profiles",
+    "private_imports",
+    "profile_leaks"
   ],
   "depends_on": [],
   "disposability": {

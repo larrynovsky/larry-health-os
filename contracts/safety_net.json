@@ -1,7 +1,12 @@
 {
   "module": "safety_net",
   "public": [
-    "run_safety_net"
+    "run_safety_net",
+    "cannot_judge_open",
+    "check_lab_alerts",
+    "check_lab_trends",
+    "check_lifestyle_alerts",
+    "person_urgent_message"
   ],
   "depends_on": [],
   "disposability": null,

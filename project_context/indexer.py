@@ -214,7 +214,8 @@ def contract_sidecars(root="."):
             # _probe_evidence_problems были МЁРТВЫМ кодом: правило объявлено в докстринге и
             # не подключено к единственному ридеру. Поймано 2026-07-29 первой же пробой,
             # которая попыталась этим режимом воспользоваться.
-            out[key]=dict(public=list(data.get("public") or []),
+            # Поверхность: «public»; у контрактов формата D1..D6 (соседний проект) — «D2_entry_points».
+            out[key]=dict(public=list(data.get("public") or data.get("D2_entry_points") or []),
                           depends_on=list(data.get("depends_on") or []),
                           disposability=data.get("disposability"),
                           kind=data.get("kind"),

@@ -57,6 +57,9 @@ def test_known_tasks_include_open_snoozed_and_recently_dismissed(db):
 
     got = {r["id"] for r in tasks_db.get_tasks_known_to_person(90)}
     assert got == keep
+    # без окна (так зовёт экстрактор) — только то, что человек держит
+    held = {r["content"] for r in tasks_db.get_tasks_known_to_person()}
+    assert held == {"открытая", "отложенная"}
 
 
 def test_recall_window_lives_in_config(db):
@@ -144,14 +147,29 @@ def test_covered_is_skipped_partial_and_new_are_created(harness):
     assert all(r["status"] != "duplicate" for r in tasks_db.get_tasks_known_to_person(90))
 
 
-def test_dismissed_by_person_is_not_reborn(harness):
-    """Главный случай нити: человек снял — следующий обзор не возвращает."""
+@pytest.mark.parametrize("status", ["dismissed", "completed", "duplicate"])
+def test_only_held_tasks_silence_the_doctor(harness, status):
+    """01.01.2027: снятое «чисткой дублей» глушило просьбу врача при нуле открытых задач.
+    Покрывает только открытая или отложенная; судье снятое даже не показывается."""
     h = harness
-    gone = h.db.add_task("Сдать А", type="lab_test", status="dismissed", source="gp_weekly")
+    gone = h.db.add_task("Сдать А", type="lab_test", status=status, source="gp_weekly")
     h.db.execute("UPDATE tasks SET resolved_at=datetime('now','-1 day') WHERE id=?", (gone,))
     client = _FakeClient(NEW[:1], [{"id": "0", "items": [{"request": "А", "in": [gone]}]}])
-    assert _run(h, client) == []
-    assert client.judge_calls == 1
+    assert len(_run(h, client)) == 1
+    assert client.judge_calls == 0
+
+
+def test_judge_itself_drops_dismissed(harness):
+    """Правило живёт в судье: вызывающий, передавший снятые, просьбу ими не погасит."""
+    h = harness
+    client = _FakeClient([], [{"id": "0", "items": [{"request": "А", "in": [1]}]},
+                              {"id": "1", "items": [{"request": "Б", "in": [2]}]}])
+    h.mp.setattr(ta, "_get_client", lambda: client)
+    known = [{"id": 1, "type": "lab_test", "status": "dismissed", "content": "Сдать А"},
+             {"id": 2, "type": "lab_test", "status": "snoozed", "content": "Сдать Б"}]
+    out = ta.judge_task_duplicates([{"id": "0", "text": "Сдать А"}, {"id": "1", "text": "Сдать Б"}], known)
+    assert out["0"]["verdict"] == "new" and out["1"]["verdict"] == "covered"
+    assert "Сдать А" not in client.judge_inputs[0].split("УЖЕ ЕСТЬ:")[1]
 
 
 def test_judge_failure_creates_everything_and_is_journaled(harness):
@@ -217,6 +235,19 @@ def test_lab_pairs_deadlines(left, right, kind):
 def test_lab_pairs_ignore_other_requests_and_history(other):
     import tasks_db
     assert tasks_db.lab_task_pairs([_lab_task(1), other]) == []
+
+
+@pytest.mark.parametrize("lang", ["ru", "en"])
+@pytest.mark.parametrize("key", ["literature.task.content", "survivorship.task.content"])
+def test_lab_pairs_ignore_curator_source_and_reason(lang, key):
+    """31.12: инсулин стоял только в пояснении к статье, а датчик объявил две задачи противоречивыми."""
+    import i18n
+    from tasks_db import lab_task_pairs
+    text = i18n.t(key, lang=lang, summary="Сдать ферритин", title="Инсулин и сон (выдуманная статья)", year=2040,
+                  pmid="0", reason="инсулин связан со сном")
+    insulin, ferritin = _lab_task(1, "Сдать инсулин"), _lab_task(2, "Сдать ферритин", "2040-01-01")
+    assert lab_task_pairs([insulin, _lab_task(3, text)]) == []
+    assert [f["kind"] for f in lab_task_pairs([ferritin, _lab_task(3, text)])] == ["contradiction"]
 
 
 def test_lab_pairs_all_pairs_and_analytes():

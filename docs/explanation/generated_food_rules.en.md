@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/generated_food_rules.md sha256:a8dd12a14940 -->
+<!-- translation-of: docs/explanation/generated_food_rules.md sha256:0a0a7af715fd -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](generated_food_rules.md)
@@ -7,9 +7,10 @@
 
 ## What Changed
 
+- **A rule does not argue with the database** (`rule_agrees_with_ground`, holds). The critic compares the rule's words with the same facts the "Nutrition" constitution gets. A rule saying "the test was never repeated" when it was is rejected. An active rule that later diverges from the database stops being applied.
 - **Without a clinical pack, food advice is "not assessed"** (`no_clinical_pack_not_assessed`, new invariant, holds). Example: the pack was never downloaded on an installation. Before, an empty safety floor read as "no restrictions", and the bot could advise food to a person with restrictions the system simply did not know about. Now the nutrition profile is marked "not assessed" and the floor returns `floor_unavailable` instead of an empty list. (Written by hand.)
 
-**Updated:** 2026-11-09
+**Updated:** 2027-01-01
 
 
 ## Why It Exists

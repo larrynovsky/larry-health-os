@@ -3,7 +3,8 @@
   "public": [
     "main",
     "compare",
-    "diff"
+    "diff",
+    "frozen_findings"
   ],
   "depends_on": [
     {

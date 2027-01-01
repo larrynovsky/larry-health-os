@@ -29,6 +29,7 @@ import re as _re
 
 import health_db as _hdb
 
+WINDOWS = {"claude": "Claude", "chatgpt": "ChatGPT"}   # окна, кроме бота: origin → имя для человека
 _VALID_CLASSES = {"fact", "state", "preference", "question", "recommendation", "experiment"}
 
 _EVENT_DATE = _re.compile(
@@ -67,10 +68,26 @@ def derive_temporal_class(value: str, critical_flag: int = 0) -> str:
     return _derive_temporal_class(value, critical_flag)
 
 
+def needs_yes(mem_class: str, value: str, key: str | None = None) -> bool:
+    """Долгое ли это — то есть ждёт ли запись «да» владельца (решение 07.10: одно правило по
+    смыслу записи, не по окну). Разовое (transient) пишется само и само истекает.
+
+    `fact` — долгое всегда: разборщик кладёт туда постоянное о человеке, и дата в тексте
+    («диагноз с 2099-01-01») не делает его разовым. `state` — по оси времени, с той же сеткой
+    never-decay, что у save_fact: датированный онкостатус не разовое событие."""
+    if mem_class == "fact":
+        return True
+    if mem_class != "state":
+        return False
+    import memory_salience
+    durable = memory_salience.is_durable_fact(f"{key or ''} {value or ''}")
+    return _derive_temporal_class(value, 1 if durable else 0) != "transient"
+
+
 def save_fact(mem_class: str, value: str, key: str | None = None,
               confidence: float = 0.8, source: str = "conversation",
               subject: str = "self", critical_flag: int = 0,
-              temporal_class: str | None = None) -> int:
+              temporal_class: str | None = None, origin: str = "bot") -> int:
     """Записать типизированный факт. Upsert по (mem_class, key) когда key задан:
     старая актуальная строка помечается valid_to (supersede, не delete), пишется новая.
     Без key — просто append (наблюдения/вопросы). Возвращает id новой строки."""
@@ -141,9 +158,9 @@ def save_fact(mem_class: str, value: str, key: str | None = None,
             )
         cur = conn.execute(
             """INSERT INTO memory_facts (mem_class, key, value, confidence, source,
-                                         subject, critical_flag, temporal_class)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (mem_class, key, value, confidence, source, subject, critical_flag, temporal_class),
+                                         subject, critical_flag, temporal_class, origin)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (mem_class, key, value, confidence, source, subject, critical_flag, temporal_class, origin),
         )
         return cur.lastrowid
 

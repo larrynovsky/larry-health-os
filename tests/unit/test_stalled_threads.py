@@ -246,3 +246,41 @@ def test_owner_answer_is_not_asked_again_next_night_and_frees_the_place(env, mon
     assert on_desk == {f"thread-stalled:t{i:02d}" for i in range(1, 6)}
     nc._stalled_threads(TODAY + _dt.timedelta(days=nc.STALLED_DAYS + 1))
     assert len(pd.list_open(TODAY + _dt.timedelta(days=8))) == nc.STALLED_OPEN_MAX
+
+
+# ── Движение снимает карточку, предел общий со старыми (01.01.2027) ───────────
+
+def test_moved_threads_leave_the_desk_and_the_limit_holds(env, monkeypatch):
+    """Пять карточек на столе, по четырём нитям пошло движение: стол не растёт до девяти."""
+    _many(env, monkeypatch, 12)
+    nc._stalled_threads(TODAY)
+    before = {g["id"] for g in pd.list_open(TODAY)}
+    moved = {"t08", "t09", "t10", "t11"}
+    assert {f"thread-stalled:{s}" for s in moved} < before
+    _patch_activity(monkeypatch, {f"t{i:02d}": TODAY if f"t{i:02d}" in moved
+                                  else TODAY - _dt.timedelta(days=10 + i) for i in range(12)})
+    out = nc._stalled_threads(TUESDAY)
+    on_desk = {g["id"] for g in pd.list_open(TUESDAY)}
+    assert out["stalled_retired"] == 4 and len(on_desk) == nc.STALLED_OPEN_MAX
+    assert not on_desk & {f"thread-stalled:{s}" for s in moved}
+    assert "thread-stalled:t07" in on_desk, "стоящая нить со стола не уходит"
+    rec = pd.get("thread-stalled:t09")
+    assert rec["decided_by"] == "thread_moved" and "14.09.2026" in rec["decision"]
+
+
+def test_closed_thread_keeps_its_own_author_even_if_it_moved(env, monkeypatch):
+    _patch_activity(monkeypatch, _last(**{"stale-two": "2026-09-13"}))
+    _patch_mail(monkeypatch)
+    pd.park("thread-stalled:stale-two", "owner_decision", "x")
+    nc._stalled_threads(TODAY)
+    assert pd.get("thread-stalled:stale-two")["decided_by"] == "thread_closed"
+
+
+def test_cards_outside_the_stalled_list_take_places_too(env, monkeypatch):
+    """Карточки нитей, которых нет в указателе, не снимаются, но место занимают."""
+    _many(env, monkeypatch, 8)
+    for i in range(3):
+        pd.park(f"thread-stalled:gone{i}", "owner_decision", "нити нет в INDEX")
+    out = nc._stalled_threads(TODAY)
+    assert len(pd.list_open(TODAY)) == nc.STALLED_OPEN_MAX
+    assert (out["stalled_new"], out["stalled_waiting"]) == (2, 6)

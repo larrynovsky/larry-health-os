@@ -9,6 +9,7 @@
     python3 scripts/public_mirror.py                 # собрать и закоммитить в клон зеркала
     python3 scripts/public_mirror.py --push          # то же и отправить на GitHub
     python3 scripts/public_mirror.py --release v0.1.0   # выпуск образа — ТОЛЬКО по команде владельца
+    python3 scripts/public_mirror.py --thread-lines thread/<нить>   # новые открытые строки нити и их отметка
 
 Клон зеркала — отдельный каталог (по умолчанию ~/.public_mirror/<имя>), не рабочая копия.
 Правки из открытого репозитория сюда не едут: их переносят в рабочий репозиторий вручную
@@ -17,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import re
 import shutil
@@ -146,6 +148,86 @@ def _old_date(line: str, ref_day) -> bool:
     return False
 
 
+def _looks_measured(line: str, ref_day) -> bool:
+    return bool(_HEALTH.search(line) and (_BP_PAIR.search(line) or _old_date(line, ref_day)))
+
+
+def _added_lines(root: Path, base: str, sha: str, path: str) -> list[str]:
+    """Добавленные строки файла; base="" — весь файл (его в открытой зоне раньше не было).
+
+    Тело читается после первого @@: строка кода «++ x» в диффе выглядит как заголовок «+++ x».
+    Двоичный файл строк не имеет — вместо них одна строка с хешем: его судит глаз."""
+    if base:
+        text = _git(root, "diff", "--no-ext-diff", "--no-color", "--no-renames", "-U0", base, sha, "--", path)
+        head, at, body = text.partition("\n@@")
+        if at:
+            return [l[1:] for l in body.splitlines() if l.startswith("+")]
+        if "\nBinary files " not in head:
+            return []                                   # сменились только права или одни удаления
+    raw = subprocess.run(["git", "-C", str(root), "show", f"{sha}:{path}"], check=True,
+                         capture_output=True).stdout
+    if base or b"\0" in raw:
+        return [f"(двоичный файл {hashlib.sha256(raw).hexdigest()[:12]} — открыть и посмотреть глазами)"]
+    return raw.decode("utf-8", errors="replace").splitlines()
+
+
+def thread_lines(branch: str, root: Path = ROOT, main: str = "main") -> dict[str, list[str]]:
+    """Открытый файл → строки, которые ветка добавляет в публичную зону (C-233).
+
+    Сравниваются ЗОНЫ, а не только файлы: путь, которого в публичной зоне main не было (новый,
+    переехавший из приватной, снятый с publication_zones.yaml), показывается целиком."""
+    sys.path.insert(0, str(root))
+    import pii_census
+    sha = _git(root, "rev-parse", branch).strip()
+    base = _git(root, "merge-base", main, sha).strip()
+    was = set(pii_census.public_files_at(base, root))
+    names = _git(root, "diff", "--name-only", "--no-renames", "-z", base, sha).split("\0")
+    out = {}
+    for f in sorted(pii_census.public_files_at(sha, root)):
+        if f in was and f not in names:
+            continue
+        lines = _added_lines(root, base if f in was else "", sha, f)
+        if lines or f not in was:                       # имя нового файла тоже уедет
+            out[f] = lines
+    return out
+
+
+def _lines_mark(lines: dict[str, list[str]]) -> str:
+    """Отметка — хеш самих строк: ребейз её не меняет, новая или правленая строка меняет."""
+    body = "\0".join(f + "\n" + "\n".join(ls) for f, ls in sorted(lines.items()))
+    return hashlib.sha256(body.encode()).hexdigest()[:12]
+
+
+def thread_gate(branch: str, read: str | None, root: Path = ROOT) -> int:
+    """read=None — показать строки и отметку. Иначе суд для thread_finish: код 0 и строка для
+    сообщения слияния, если отметка от ЭТИХ строк (или строк нет); 3 — не прочитано (1 — упавший суд)."""
+    import datetime as dt
+    lines = thread_lines(branch, root)
+    if not lines:
+        if read is None:
+            print("открытых строк нить не добавляет")
+        return 0
+    mark = _lines_mark(lines)
+    size = f"{sum(map(len, lines.values()))} строк в {len(lines)} файлах"
+    if read is not None:
+        if read == mark:
+            print(f"Новые открытые строки прочитаны: {size}, отметка {mark}")
+            return 0
+        print(f"новые открытые строки нити не прочитаны: {size}"
+              + (" (отметка от других строк: после чтения нить изменилась)" if read else ""), file=sys.stderr)
+        return 3
+    day = dt.date.fromisoformat(_git(root, "show", "-s", "--format=%cs", branch).strip())
+    if sus := [f"{f}: {l.strip()}" for f, ls in lines.items() for l in ls if _looks_measured(l, day)]:
+        print(f"⚠ ПРОЧИТАТЬ ПЕРВЫМИ — {len(sus)} строк похожи на живой замер:")
+        print("\n".join(sus) + "\n---")
+    for f, ls in lines.items():
+        print(f"\n== {f}")
+        print("\n".join(ls))
+    print(f"\n--- {size}. Искать: настоящие числа, даты, рейсы, дозы, дословные фразы, имена, города; пример обязан быть\n"
+          f"выдуманным. Нашлось — заменить и прочитать заново. Прочитано всё и чисто — отметка: {mark}")
+    return 0
+
+
 def suspicious_lines(ref: str, root: Path = ROOT) -> list[str]:
     """Добавленные после отметки строки публичных файлов, похожие на живой замер — «путь:текст»."""
     import datetime as dt
@@ -155,17 +237,7 @@ def suspicious_lines(ref: str, root: Path = ROOT) -> list[str]:
     files = unread_public(ref, root)
     out = []
     for f in files:
-        args = ["diff", "-U0", base, sha, "--", f] if base else ["show", f"{sha}:{f}"]
-        try:
-            text = _git(root, *args)
-        except subprocess.CalledProcessError:
-            continue
-        for l in text.splitlines():
-            if base and (not l.startswith("+") or l.startswith("+++")):
-                continue
-            body = l[1:] if base else l
-            if _HEALTH.search(body) and (_BP_PAIR.search(body) or _old_date(body, day)):
-                out.append(f"{f}: {body.strip()[:200]}")
+        out += [f"{f}: {l.strip()[:200]}" for l in _added_lines(root, base, sha, f) if _looks_measured(l, day)]
     return out
 
 
@@ -315,7 +387,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cleared", type=int, metavar="N",
                     help="с --mark-read: подозрительных строк просмотрено и признано безопасными (N)")
     ap.add_argument("--release", metavar="vX.Y.Z", help="выпуск образа: тег на GitHub, ждать release.yml")
+    ap.add_argument("--thread-lines", metavar="BRANCH", help="новые открытые строки ветки нити и их отметка")
+    ap.add_argument("--read", metavar="MARK", help="с --thread-lines: сверить отметку (зовёт thread_finish.sh)")
     a = ap.parse_args(argv)
+    if a.thread_lines:
+        return thread_gate(a.thread_lines, a.read, ROOT)
     if a.release:
         return release(a.release, Path(a.dest).expanduser())
     if a.mark_read:

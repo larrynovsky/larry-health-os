@@ -2,7 +2,7 @@
 
 # ARCH_SNAPSHOT — Larry Health OS
 
-**Версия:** 15.543 | **Дата:** 2026-12-30
+**Версия:** 15.556 | **Дата:** 2027-01-01
 
 <!-- AUTO-READABLE ARCHITECTURE INDEX. Строку выше пишет doc_agent на post-commit
      (переехала из BLUEPRINT.md 2026-08-03, файл удалён) — руками не править. -->
@@ -345,7 +345,7 @@ checkins_fts       -- виртуальная FTS5 таблица для полн
 <!-- GEN:MODULE_REGISTRY:START -->
 
 ## МОДУЛЬНЫЙ РЕЕСТР
-<!-- Авто-генерировано gen_blueprint.py 2026-12-31 -->
+<!-- Авто-генерировано gen_blueprint.py 2027-01-01 -->
 
 ### СЛОЙ ДАННЫХ
 ```
@@ -355,6 +355,7 @@ health_db.py  # SQLite-слой для health системы.
   assert_not_canonical(purpose) — FAIL-CLOSED гард для операций, которым НЕЛЬЗЯ трогать боевое сост
   attach_reference(conn) — Подключить общий справочник к соединению как схему `ref`.
   get_conn(read_only) — Возвращает SQLite-коннект.
+  record_norm_check(doc_id, state) — Отметка «документ нормы сверен сегодня» — единственный писатель l
   get_metric_percentile(metric, pct, days, min_n) — Nearest-rank personal percentile over [reference_date-days, refer
   init_db() — Создаёт схему если не существует.
   canon_provenance_ddl() — DDL защиты «строка канона несёт класс источника» — один дом текст
@@ -363,7 +364,6 @@ health_db.py  # SQLite-слой для health системы.
   question_answer_gate_ddl() — DDL гейта «вопрос не закрывается пустотой» — ОДИН дом текста триг
   migrate_all_json() — Переносит все существующие JSON-файлы в SQLite.
   import_biochemical_json(filepath) — Импортирует один файл из папки biochemical/. Возвращает кол-во им
-  import_all_biochemical() — Импортирует все файлы из папки biochemical/.
   log_repair(conn) — Записывает ОДНО изменение значения в журнал. Вызывать в той же тр
   revert_repairs(run_id) — Возвращает прежние значения по журналу прогона. Возвращает число 
   migrate_v2() — Создаёт новые таблицы архитектуры v2.
@@ -432,7 +432,6 @@ doc_reviews_db.py  # doc_reviews_db.py — доменный модуль doc_rev
   confirm_doc_review(review_id, confirmed_type) — Сохраняет подтверждённый тип, переводит статус в confirmed.
   reject_doc_review(review_id) — Помечает review как отклонённый (пользователь нажал Пропустить).
   auto_confirm_stale_reviews(hours) — Автоматически подтверждает pending-записи старше N часов.
-  import_from_pending(pending_path) — Импортирует pending_labs JSON в lab_results после Telegram-подтве
 
 events_db.py  # events_db.py — доменный модуль events. Вынесен из health_db.py (Поток C, strangl
   save_event(event_type, effective_date, status, performer) — Создаёт событие в events + subtable атомарно. Возвращает event_id
@@ -571,6 +570,9 @@ periods_db.py  # periods_db.py — доменный модуль periods. Вын
 problems_db.py  # problems_db.py — доменный модуль problems. Вынесен из health_db.py (Поток C, str
   get_problem_list(status) — Возвращает problem list, опционально фильтруя по статусу.
   upsert_problem(problem_id, title, description, status) — Создаёт или обновляет проблему в problem list.
+  get_allergies() — Все аллергии медкарты в ЛЮБОМ статусе: закрытая запись — не то же
+  allergies_text() — Аллергии одной строкой с пометкой статуса и основанием. None — за
+  state_allergies(answer) — Слова человека об аллергиях → медкарта. Названное становится пред
   proposal_dedup_key(ch, source, conn) — Идентичность правки (2026-09-01, решение владельца: «одна правка 
   existing_problem_for(ch, conn) — Проблема медкарты, которую предложение «добавить» ДУБЛИРУЕТ: жива
   save_problem_proposal(source, changes, conn) — Сохраняет предложения по изменению problem list — ОДНА ПРАВКА = О
@@ -611,6 +613,7 @@ rules_db.py  # rules_db.py — доменный модуль rules. Вынесе
 
 tasks_db.py  # tasks_db.py — доменный модуль tasks. Вынесен из health_db.py (Поток C, strangler
   save_task(source, type_, content, priority) — Сохраняет задачу в базу.
+  audit_task_pairs(conn, task_id) — Сверка новой задачи с открытыми БЕЗ модели и сети, в транзакции в
   resolve_task(task_id, resolved_text, status) — Закрывает ОТКРЫТУЮ (или отложенную) задачу. True — закрыта; False
   lab_task_pairs(tasks) — Find shared analytes in open/snoozed lab tasks from ONE tenant sn
   get_open_tasks(limit) — Возвращает незакрытые задачи, отсортированные по приоритету.
@@ -629,6 +632,7 @@ tasks_db.py  # tasks_db.py — доменный модуль tasks. Вынесе
   mark_followup_sent(task_ids) — Одна follow-up доставка: просьба ассистенту для вопросов/анкет,
   get_task(task_id) — Одна задача по id (07.11: закрытие дела по письму ассистента).
   guard_coverage() — Read-only guard snapshot for one tenant, inclusive UTC time bound
+  write()
 
 treatment_db.py  # treatment_db.py — доменный модуль treatment. Вынесен из health_db.py (Поток C, s
   get_medications(confirmation, include_proposed) — Список режимов лечения. По умолчанию только канонические (гейт пр
@@ -664,7 +668,9 @@ hai_core.py
   answer_language(lang) — Язык ответа модели = язык человека (нить model-lang, 28.09).
   with_answer_language(build) — Декоратор сборщика system-промпта: дописывает answer_language() в
   get_system_prompt()
-  save_message(role, content)
+  save_message(role, content, origin) — Потолок — на КАЖДОЕ окно отдельно: иначе записи из облака вытесня
+  other_windows(limit) — Что человек сказал Claude и ChatGPT — боту, с пометкой окна, дато
+  notes_last_day(origin) — Сколько реплик окна записано за сутки: потолок записи из облака (
   get_history(n)
   wrapped()
 
@@ -718,7 +724,8 @@ hai_chat.py  # hai_chat — chat(), run_arbiter(), CLI.
   chat(user_message, include_data) — Claude сам запрашивает нужные данные через tool use.
   chat_with_image(caption, image_bytes, mime_type) — Анализирует изображение в контексте здоровья пользователя.
   extract_artifacts(user_message, assistant_reply) — Shared dialogue extractor, without writes; reported input is unco
-  run_arbiter(user_message, assistant_reply, unverified) — Анализирует пару user↔assistant и сохраняет артефакты.
+  remember_from_cloud(text, origin) — Запись из облачного окна (Claude, ChatGPT): тот же арбитр, что у 
+  run_arbiter(user_message, assistant_reply, unverified, origin) — Анализирует пару user↔assistant и сохраняет артефакты.
   judge_service_trouble(user_message, assistant_reply) — Судья гипотезы «человеку плохо от системы» (§17: НЕ тот вызов, чт
 
 ```
@@ -897,7 +904,6 @@ import_all.py  # WellAlly-Health: полный рекурсивный импор
   extract_text(pdf_path) — Извлекает текст из PDF. Для digital PDF использует fitz (быстро, 
   classify(path, text)
   parse_date(text, filename) — Дата документа — от надёжного признака к угадыванию:
-  parse_lab_values(text)
   is_synevo_format(text) — Детектирует многострочный формат Synevo по грузинским символам в 
   parse_synevo_values(pdf_path) — Парсер Synevo-PDF через fitz blocks.
   save(path, data)
@@ -1228,12 +1234,13 @@ integrity_tests              → _time_inject, agent_mail, agent_reports_db, age
 health_db                    → _time_inject, agent_reports_db, alerts_db, assessments_db, checkins_db, clinical_kb, config_db, constitutions_db, consult_sessions_db, consultations_db, cpic_reference_db, doc_reviews_db, events_db, experiments_db, field_reviews_db, food_floor, generated_food_rules, genome_db, hae_db, hai_context, hypotheses_db, i18n, import_status_db, infra_config, lab_canon, labs_db, memory_db, metrics_db, norm_documents, periods_db, problems_db, profile_db, proposals_db, protocols_db, quarantine_db, rules_db, secrets_paths, tasks_db, treatment_db, workouts_db
 gp_agent                     → _fmt_helpers, _time_inject, agent_reports_db, autosleep_analysis, autosleep_payload, beliefs, brief_pipeline, brief_state, brief_validator, config_db, env_context, food_rule_review, genome_context, gp_context, hae_snapshot_policy, hai_core, hai_hypotheses, health_ai, health_db, i18n, labs_db, lifestyle_agents, llm_client, location_signal, metrics_db, notify, patient_context, promethease_context, safety_net, wellally_consult
 monthly_consilium            → _time_inject, api_spend_log, assessment_importer, cbcr_hypothesis, consilium_roster, food_rule_generator, generated_food_rules, genome_context, gp_agent, gp_context, hai_analysis, hai_core, hai_hypotheses, health_db, hypothesis_factors, hypothesis_semantic_check, hypothesis_verdict, i18n, labs_db, llm_client, notify, patient_context, pharmaco_context, prs_context, traits_context, wellness_context
+generate_constitutions       → _time_inject, belief_contract, config_db, consult_prep, correlation_gate, doc_translation, food_profile, hai_core, health_db, hypothesis_factors, i18n, infra_config, lab_canon, labs_db, llm_client, notify, nutrition_ground, parked_decisions, patient_context, profile_reconciler, secrets_paths, task_agent
 task_agent                   → _fmt_helpers, _time_inject, assessment_importer, assessment_scheduler, config_db, gp_context, hai_core, health_db, i18n, lab_canon, labs_db, llm_client, location_signal, memory_facts_db, notify, reminders_backend, reminders_sync, secrets_paths, task_guard, task_route, tasks_db
-generate_constitutions       → _time_inject, belief_contract, config_db, consult_prep, correlation_gate, doc_translation, food_profile, hai_core, health_db, hypothesis_factors, i18n, infra_config, lab_canon, labs_db, llm_client, notify, patient_context, profile_reconciler, secrets_paths, task_agent
 hypothesis_consilium_eval    → _time_inject, api_spend_log, assessment_importer, consilium_roster, hai_core, health_db, hypothesis_factors, hypothesis_resolution, hypothesis_verdict, i18n, lab_canon, labs_db, lifestyle_agents, llm_client, notify, patient_context, protocol_fit, protocol_outcomes, task_agent, wellally_consult
 lab_intake_watcher           → _time_inject, daemon_liveness, doc_triage, genome_intake, hai_core, health_db, i18n, import_all, import_medical_events, infra_config, lab_backfill, lab_recognizer, link_fetch, llm_client, notify, plist_env_liveness, secrets_paths, tasks_db
 gp_context                   → _fmt_helpers, _time_inject, assessment_scheduler, autosleep_payload, belief_contract, correlation_gate, ecg_db, genome_context, health_db, i18n, lab_canon, labs_db, lifestyle_agents, notify, patient_context
 hypothesis_factors           → _time_inject, assessment_scheduler, cbcr_hypothesis, hai_core, hai_hypotheses, health_db, i18n, labs_db, llm_client, memory_facts_db, metrics_db, monthly_consilium, notify, problems_db, treatment_db
+mcp_tools                    → _time_inject, config_db, constitutions_db, food_profile, generated_food_rules, hai_chat, i18n, lab_canon, labs_db, memory_facts_db, metrics_db, nutrition_ground, patient_context, pii_census, problems_db
 getting_started              → _time_inject, agent_reports_db, autosleep_analysis, brief_gate, food_quarterly, generate_constitutions, google_calendar_fetcher, health_db, i18n, labs_db, metrics_db, release_notice, secrets_paths, signal_family
 night_cycle                  → _fmt_helpers, _time_inject, agent_reports_db, bug_inbox, bug_report, finding_identity, i18n, morning_test_summary, night_investigator, notify, owner_gate, owner_nag, parked_decisions, weekly_digest
 agent_reply                  → _time_inject, agent_mail, config_db, gp_context, hai_chat, hai_core, i18n, llm_client, mcp_tools, notify, patient_context, task_guard, tasks_db
@@ -1242,21 +1249,21 @@ brief_pipeline               → _time_inject, brief_cards, brief_gate, calendar
 consult_prep                 → _time_inject, config_db, genome_context, hai_core, hai_hypotheses, health_db, i18n, infra_config, labs_db, llm_client, notify, patient_context, treatment_summary
 hai_hypotheses               → _time_inject, cbcr_hypothesis, gp_context, hai_core, health_db, hypothesis_factors, i18n, llm_client, notify, patient_context, protocol_fit, protocol_outcomes, secrets_paths
 wellally_consult             → _fmt_helpers, _time_inject, api_spend_log, consilium_roster, genome_context, hai_core, health_db, hypothesis_factors, labs_db, lifestyle_agents, llm_client, patient_context, treatment_summary
+hai_context                  → _fmt_helpers, _time_inject, calendar_client, genome_context, gp_context, health_db, lab_canon, labs_db, lifestyle_agents, mcp_tools, metrics_db, patient_context
 longitudinal_analysis        → _time_inject, belief_contract, correlation_gate, git_facts, health_db, i18n, lab_canon, metrics_db, notify, quarantine_db, secrets_paths, signal_family
 agent_signals                → _time_inject, agent_mail, config_db, health_db, i18n, lab_canon, labs_db, profile_db, protocol_outcomes, safety_net, treatment_db
 doc_agent                    → _time_inject, doc_translation, git_facts, hai_core, i18n, intent_registry, llm_client, notify, pii_census, secret_guard, secrets_paths
-hai_context                  → _fmt_helpers, _time_inject, calendar_client, genome_context, gp_context, health_db, lab_canon, labs_db, lifestyle_agents, metrics_db, patient_context
+hai_chat                     → _time_inject, config_db, gp_context, hai_context, hai_core, hai_reports, health_db, llm_client, memory_consolidation, memory_facts_db, treatment_db
 import_medical_events        → config_db, events_db, hai_core, health_db, infra_config, lab_intake_watcher, lab_schedule_extractor, llm_client, problems_db, treatment_db, treatment_extractor
-mcp_tools                    → _time_inject, food_profile, generated_food_rules, i18n, lab_canon, labs_db, memory_facts_db, metrics_db, patient_context, pii_census, problems_db
 survivorship_curator         → _time_inject, cbcr_hypothesis, gp_context, hai_core, hai_hypotheses, health_db, hypothesis_semantic_check, i18n, llm_client, notify, task_guard
-hai_chat                     → _time_inject, config_db, gp_context, hai_context, hai_core, hai_reports, health_db, llm_client, memory_facts_db, treatment_db
+food_profile                 → clinical_kb, food_floor, food_genome, food_staples, generated_food_rules, health_db, i18n, nutrition_ground, repertoire, taste
+food_rule_generator          → _time_inject, clinical_kb, food_floor, food_genome, food_profile, food_staples, generated_food_rules, hai_core, llm_client, nutrition_ground
 hai_reports                  → _fmt_helpers, _time_inject, clinical_kb, gp_context, hai_core, health_db, infra_config, llm_client, pubmed_client, wellally_consult
 lifestyle_agents             → autosleep_payload, consilium_roster, genome_context, gp_context, hai_core, health_db, llm_client, patient_context, promethease_context, workouts_db
 literature_curator           → _time_inject, cbcr_hypothesis, hai_core, hai_hypotheses, health_db, hypothesis_semantic_check, i18n, llm_client, notify, task_guard
 llm_admission                → doc_translation, hai_core, health_db, i18n, lab_canon, lab_promote, lab_recognizer, llm_client, notify, treatment_extractor
 weekly_digest                → _time_inject, config_db, diagnosis_guard, git_facts, hai_core, i18n, llm_client, notify, pii_census, secrets_paths
-food_profile                 → clinical_kb, food_floor, food_genome, food_staples, generated_food_rules, health_db, i18n, repertoire, taste
-food_rule_generator          → _time_inject, clinical_kb, food_floor, food_genome, food_profile, food_staples, generated_food_rules, hai_core, llm_client
+hai_core                     → _time_inject, calendar_client, config_db, health_db, i18n, llm_client, memory_facts_db, patient_context, region_pack
 lab_backfill                 → _time_inject, hai_core, health_db, infra_config, lab_oracles, lab_recognizer, lab_specimen, labs_db, llm_client
 patient_context              → _time_inject, beliefs, health_db, labs_db, memory_config, memory_facts_db, memory_salience, problems_db, treatment_summary
 safety_net                   → _time_inject, config_db, health_db, i18n, lab_canon, labs_db, norm_documents, notify, rules_db
@@ -1264,19 +1271,21 @@ cbcr_hypothesis              → _time_inject, api_spend_log, cbcr_lookup, gp_ag
 genome_intake                → _fmt_helpers, config_db, genome_pipeline, health_db, i18n, infra_config, link_fetch, notify
 genome_pipeline              → backfill_effect_alleles, fix_palindromic_het, generate_constitutions, genome_annotator, genome_parser, health_db, profile_reconciler, prs_pipeline
 goal_proposals               → _time_inject, goal_trials, hai_core, health_db, hypothesis_factors, llm_client, patient_context, pubmed_client
+hypothesis_resolution        → _time_inject, hai_hypotheses, health_db, hypothesis_consilium_eval, hypothesis_factors, i18n, notify, tasks_db
+memory_consolidation         → api_spend_log, beliefs, config_db, hai_core, health_db, i18n, llm_client, memory_facts_db
 owner_nag                    → _fmt_helpers, _time_inject, devops_desk, i18n, notify, parked_decisions, plist_env_liveness, region_pack
 owner_weekly                 → _time_inject, api_waste, i18n, night_cycle, notify, owner_nag, parked_decisions, triage_agent
 task_guard                   → _time_inject, config_db, health_db, llm_client, mcp_tools, notify, secrets_paths, tasks_db
 vcf_import_pipeline          → _time_inject, genome_intake, health_db, pharmaco_pipeline, prs_pipeline, secrets_paths, traits_pipeline, wellness_pipeline
 assessment_scheduler         → _fmt_helpers, _time_inject, assessment_importer, clinical_kb, health_db, i18n, secrets_paths
 checkin_agent                → _time_inject, gp_context, hai_core, health_db, llm_client, patient_context, region_pack
-hai_core                     → _time_inject, calendar_client, health_db, i18n, llm_client, patient_context, region_pack
-hypothesis_resolution        → _time_inject, hai_hypotheses, health_db, hypothesis_consilium_eval, hypothesis_factors, i18n, notify
 hypothesis_verdict           → _time_inject, hai_core, health_db, i18n, llm_client, notify, prediction_core
 import_all                   → _time_inject, config_db, health_db, hypothesis_lab_linker, import_coordinator, infra_config, lab_intake_watcher
 notify                       → _time_inject, i18n, owner_nag, plist_env_liveness, release_notice, screen_trace, secrets_paths
 pgs_discovery                → _time_inject, genome_weights, health_db, pgs_reference, prs_context, prs_pipeline, secrets_paths
+problems_db                  → _time_inject, clinical_kb, hai_core, health_db, i18n, llm_client, tasks_db
 proposals_db                 → _fmt_helpers, _time_inject, gp_context, health_db, i18n, problems_db, profile_reconciler
+tasks_db                     → _time_inject, config_db, gp_context, health_db, i18n, lab_canon, notify
 test_failure_handler         → _time_inject, doc_translation, hai_core, i18n, infra_config, llm_client, notify
 triage_agent                 → _fmt_helpers, _time_inject, finding_identity, health_db, i18n, notify, task_agent
 agent_mail                   → _time_inject, config_db, health_db, mcp_tools, notify, secret_guard
@@ -1289,7 +1298,6 @@ hypothesis_semantic_check    → _time_inject, assessment_scheduler, hai_core, h
 import_withings              → _time_inject, config_db, health_db, notify, region_pack, withings_api
 lab_promote                  → _time_inject, config_db, health_db, lab_canon, lab_oracles, labs_db
 labs_db                      → _time_inject, clinical_kb, health_db, i18n, lab_canon, safety_net
-memory_consolidation         → beliefs, hai_core, health_db, i18n, llm_client, memory_facts_db
 protocol_fit                 → _time_inject, agent_mail, agent_reply, config_db, health_db, i18n
 task_route                   → _time_inject, agent_mail, agent_reply, config_db, health_db, task_agent
 dashboard                    → daemon_liveness, dashboard_db, dashboard_state, health_db, infra_config
@@ -1302,7 +1310,7 @@ model_health_check           → hai_core, health_db, i18n, llm_client, notify
 monthly_api_report           → _time_inject, api_spend_log, i18n, model_health_check, notify
 morning_test_summary         → _time_inject, health_db, infra_config, plist_env_liveness, test_failure_handler
 night_investigator           → _time_inject, hai_core, i18n, llm_client, owner_gate
-problems_db                  → _time_inject, clinical_kb, hai_core, health_db, llm_client
+nutrition_ground             → config_db, food_profile, health_db, lab_canon, memory_facts_db
 protocol_outcomes            → _time_inject, agent_reply, config_db, health_db, prediction_core
 publication_reader           → _time_inject, hai_core, health_db, llm_client, patient_context
 reminders_sync               → health_db, notify, reminders_backend, secrets_paths, task_route
@@ -1312,7 +1320,6 @@ devops_desk                  → i18n, infra_config, notify, owner_nag
 food_genome                  → clinical_kb, i18n, region_pack, seasonal_produce
 import_apple_health          → _time_inject, hae_snapshot_policy, health_db, infra_config
 import_oura                  → health_db, infra_config, oura_oauth, secrets_paths
-lab_extractor                → _time_inject, hai_core, infra_config, llm_client
 lab_reconcile                → _time_inject, health_db, import_all, lab_backfill
 lab_specialized              → health_db, lab_canon, lab_promote, labs_db
 llm_client                   → api_spend_log, i18n, llm_translate, secret_guard
@@ -1321,10 +1328,10 @@ metrics_db                   → _time_inject, autosleep_payload, hae_snapshot_p
 night_repair                 → finding_identity, infra_config, notify, secrets_paths
 oura_freshness_check         → health_db, i18n, notify, secrets_paths
 prediction_core              → _time_inject, config_db, health_db, lab_canon
+profile_db                   → _time_inject, health_db, problems_db, treatment_summary
 pubmed_client                → _time_inject, clinical_kb, pii_census, rules_db
 pubmed_searcher              → _time_inject, clinical_kb, health_db, pubmed_client
 symptom_intake               → hai_core, hai_hypotheses, i18n, visual_db
-tasks_db                     → gp_context, health_db, lab_canon, notify
 api_waste                    → _time_inject, api_spend_log, i18n
 backfill_effect_alleles      → effect_allele, genome_annotator, health_db
 backfill_hae_coverage        → _time_inject, hae_checker, health_db
@@ -1353,7 +1360,6 @@ lab_staging_summary          → health_db, lab_canon, labs_db
 lab_triage                   → health_db, lab_canon, lab_oracles
 link_fetch                   → genome_intake, i18n, notify
 memory_facts_db              → beliefs, health_db, memory_salience
-profile_db                   → _time_inject, health_db, treatment_summary
 profile_reconciler           → _time_inject, health_db, import_all
 reminders_backend            → _time_inject, config_db, secrets_paths
 screen_trace                 → _time_inject, i18n, secrets_paths
@@ -1454,7 +1460,6 @@ seasonal_produce             → region_pack
 secret_guard                 → secrets_paths
 signal_family                → _time_inject
 stderr_watch                 → plist_env_liveness
-test_oura                    → secrets_paths
 time_contract_sensor         → _time_inject
 trails                       → region_pack
 traits_context               → health_db
@@ -1706,6 +1711,14 @@ XFAIL — известные баги, документированы как `pa
 ## ЛОГ АРХИТЕКТУРНЫХ ИЗМЕНЕНИЙ
 
 <!-- GEN:ARCH_LOG:START -->
+- `2027-01-01` — удалён модуль `lab_extractor`; удалён модуль `test_oura`
+- `2027-01-01` — `problems_db` + зависимость: i18n, tasks_db; `profile_db` + зависимость: problems_db
+- `2027-01-01` — `memory_consolidation` − зависимость: patient_context
+- `2027-01-01` — `nutrition_ground` + зависимость: config_db
+- `2027-01-01` — `hai_chat` + зависимость: memory_consolidation; `hai_core` + зависимость: config_db, memory_facts_db; `mcp_tools` + зависимость: config_db, hai_chat; `memory_consolidation` + зависимость: config_db, patient_context
+- `2027-01-01` — `food_profile` + зависимость: nutrition_ground; `food_rule_generator` + зависимость: nutrition_ground; `generate_constitutions` + зависимость: nutrition_ground, parked_decisions; `hai_context` + зависимость: mcp_tools (+2 изменений)
+- `2027-01-01` — `memory_consolidation` + зависимость: api_spend_log
+- `2026-12-31` — `hypothesis_resolution` + зависимость: tasks_db; `tasks_db` + зависимость: _time_inject, config_db, i18n
 - `2026-12-31` — новый модуль `goal_view` (зависит от: _time_inject, goal_trials, i18n)
 - `2026-12-30` — новый модуль `goal_proposals` (зависит от: _time_inject, goal_trials, hai_core, health_db, hypothesis_factors, llm_client, patient_context, pubmed_client); новый модуль `goal_trials` (зависит от: _time_inject, config_db, health_db, prediction_core, region_pack); `integrity_tests` + зависимость: goal_trials
 - `2026-12-30` — `hypothesis_consilium_eval` + зависимость: assessment_importer, hypothesis_resolution, task_agent; `monthly_consilium` + зависимость: assessment_importer

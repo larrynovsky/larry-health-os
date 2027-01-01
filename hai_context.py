@@ -15,6 +15,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent))
 from _fmt_helpers import fmt_min
 import health_db as db
+import mcp_tools
 import metrics_db as _metrics_db
 
 log = logging.getLogger(__name__)
@@ -215,7 +216,10 @@ HEALTH_TOOLS = [
             },
             "required": []
         }
-    }
+    },
+    # То же окно, что у облака (решение владельца 07.10): описание и схема — из одного дома.
+    *({"name": t["name"], "description": t["description"], "input_schema": t["inputSchema"]}
+      for t in mcp_tools.TOOLS if t["name"] == "constitution"),
 ]
 
 
@@ -345,6 +349,9 @@ def _execute_tool(tool_name: str, tool_input: dict) -> str:
         except Exception as e:
             return f"Ошибка при чтении генома: {e}"
 
+    elif tool_name == "constitution":
+        return mcp_tools.call("constitution", tool_input)[0]
+
     return f"Неизвестный инструмент: {tool_name}"
 
 
@@ -455,7 +462,7 @@ def build_smart_context(question: str, target: date = None) -> str:
     if 'problems' in domains or len(domains) >= 3:
         try:
             problems = db.get_problem_list()
-            active   = [p for p in problems if p.get('status') != 'resolved']
+            active   = [p for p in problems if p.get('status') != 'resolved' or p.get('domain') == 'allergy']
             if active:
                 lines = ['=== Активные проблемы ===']
                 for p in active:

@@ -6,9 +6,10 @@
 исчезала сама, без всякого вердикта (внешний аудит validation_gate, P1-03: воспроизведено).
 То есть предохранитель снимал себя ровно через один стабильный прогон.
 
-Здесь состояние живёт в БД и снимается ТОЛЬКО явным решением человека
+Здесь состояние живёт в БД и снимается ТОЛЬКО явным вердиктом с обоснованием
 (`scripts/adjudicate_quarantine.py`, решение владельца 2026-07-26 — CLI, чтобы вердикт выносился
-глядя на числа, а не с телефона). Онлайн-контроллер §5 появится по триггеру мерцания и станет
+глядя на числа, а не с телефона). Судит Claude по данным, не владелец (его решение 2026-10-19);
+кто судил, стоит в resolved_by, и вердикт отменяется (reopen_quarantine). Онлайн-контроллер §5 появится по триггеру мерцания и станет
 вторым источником вердиктов; форма записи для него та же.
 
 `method_epoch` в ключе намеренно: смена метода — это новый вопрос о той же паре, старый
@@ -205,6 +206,23 @@ def resolve_quarantine(pair: str, verdict: str, reason: str,
            "resolved_at=datetime('now') "
            "WHERE pair=? AND method_epoch=? AND status='pending'")
     args = (verdict, reason.strip(), resolved_by, pair, method_epoch or "")
+    if conn is not None:
+        return conn.execute(sql, args).rowcount
+    with _conn() as c:
+        n = c.execute(sql, args).rowcount
+        c.commit()
+    return n
+
+
+def reopen_quarantine(pair: str, reason: str, by: str, method_epoch: str = "", conn=None) -> int:
+    """Отменить вердикт: пара снова ждёт. Прежний вердикт и его причина остаются в resolution."""
+    if not (reason or "").strip():
+        raise ValueError("отмена без обоснования не принимается")
+    sql = ("UPDATE passset_quarantine SET resolution = 'отменено (' || ? || '): ' || ? || ' | было ' || status "
+           "|| ' (' || COALESCE(resolved_by,'?') || '): ' || COALESCE(resolution,''), "
+           "status='pending', resolved_by=NULL, resolved_at=NULL "
+           "WHERE pair=? AND method_epoch=? AND status!='pending'")
+    args = (by, reason.strip(), pair, method_epoch or "")
     if conn is not None:
         return conn.execute(sql, args).rowcount
     with _conn() as c:

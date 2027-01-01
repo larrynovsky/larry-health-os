@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import health_db as db
 import hypothesis_factors
+import tasks_db
 from hai_hypotheses import (
     save_hypothesis,
     generate_protocol_from_hypothesis,
@@ -133,6 +134,7 @@ def _create_task_if_needed(test_text: str, memory_id: int) -> int | None:
              "followup", text, "medium", "open", mark),
         )
         task_id = cur.lastrowid
+        tasks_db.audit_task_pairs(conn, task_id)
         log.info(f"Задача #{task_id} создана из гипотезы #{memory_id}")
         return task_id
 

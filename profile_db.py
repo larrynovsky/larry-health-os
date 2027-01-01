@@ -112,6 +112,11 @@ def apply_stated(name: str, raw, source: str) -> tuple[str, str] | None:
     if value is None:
         log.info("apply_stated: %s=%r не прошёл проверку поля %s — в профиль не пишу", name, raw, key)
         return None
+    if key == "medical.allergies":
+        import problems_db
+        said, value = value, problems_db.state_allergies(value)
+        if value is None:
+            return key, said
     upsert_profile(key, value_text=value, category=key.split(".", 1)[0], updated_by=source)
     return key, value
 
@@ -144,11 +149,15 @@ def _overlay_medkarta(nested: dict) -> None:
     потребителей профиля разом (26.09, владелец: «медицина в профиле бессмысленна»).
 
     - treatment_status: из эпизодов лечения; ручная строка — только если эпизодов нет.
+    - allergies: из списка проблем; ответ профиля («нет») виден, только пока записей нет.
     - last_pet_ct_result: результат вписан руками, дата исследования приходит из документов.
       Если результат внесён РАНЬШЕ последнего исследования, он о прошлом снимке — так и
       говорится, иначе модель прочтёт старый результат как итог нового.
     """
     med = nested.setdefault("medical", {})
+    import problems_db
+    if text := problems_db.allergies_text():
+        med["allergies"] = text
     try:
         import treatment_summary as _ts
         st = _ts.treatment_status_text()
@@ -185,9 +194,11 @@ def get_profile_context() -> dict:
     # ── Fallback: JSON file ─────────────────────────────────────────────
     import json as _json
     profile_path = _hdb._HEALTH_DIR / "data" / "profile_context.json"
-    if not profile_path.exists():
-        return {}
-    return _json.loads(profile_path.read_text())
+    nested = _json.loads(profile_path.read_text()) if profile_path.exists() else {}
+    import problems_db
+    if text := problems_db.allergies_text():
+        nested.setdefault("medical", {})["allergies"] = text
+    return nested
 
 
 # health_db — В КОНЦЕ модуля (BL-TEST-COLLECT-ALONE-1, 2026-09-24): он ре-экспортирует функции

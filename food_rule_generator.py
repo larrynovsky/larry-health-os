@@ -130,7 +130,7 @@ def _dead_problems(p: dict, med_text: str | None) -> list[str]:
 
 
 def critique_proposal(p: dict, provenance: dict | None = None, conn=None,
-                      med_text: str | None = None) -> list[str]:
+                      med_text: str | None = None, ground: dict | None = None) -> list[str]:
     """Вернуть список причин отклонения (пусто = принято). Схема + провенанс + пол + dead-гейт.
     med_text — текст тенанта из дома clinical_kb.patient_med_text; None → считается здесь."""
     if med_text is None:
@@ -138,6 +138,9 @@ def critique_proposal(p: dict, provenance: dict | None = None, conn=None,
         med_text = _ckb.patient_med_text(conn) if conn is not None else ""
     reasons = _schema_problems(p)
     reasons += _dead_problems(p, med_text)
+    if ground:      # опора тенанта: факты, ограничения и запреты «не предлагай мне»
+        import nutrition_ground
+        reasons += [f"опора:{x}" for x in nutrition_ground.rule_contradictions(p, ground)]
     prov = provenance or {}
     missing_prov = [k for k in _REQUIRED_PROV if not prov.get(k)]
     if missing_prov:
@@ -154,7 +157,7 @@ def critique_proposal(p: dict, provenance: dict | None = None, conn=None,
 
 
 def process_proposals(proposals: list[dict], provenance: dict | None = None,
-                      conn=None, status: str = "shadow") -> dict:
+                      conn=None, status: str = "shadow", ground: dict | None = None) -> dict:
     """Критик по каждому; прошедшие → склад (новая версия). Отвергнутые — строкой status='rejected'
     (видимость в сводке), живые версии ключа НЕ трогаются (решение владельца: держим прошлый
     рулбук). Возвращает сводку."""
@@ -162,7 +165,7 @@ def process_proposals(proposals: list[dict], provenance: dict | None = None,
     import clinical_kb as _ckb
     med_text = _ckb.patient_med_text(conn) if conn is not None else ""
     for p in proposals or []:
-        reasons = critique_proposal(p, provenance, conn, med_text=med_text)
+        reasons = critique_proposal(p, provenance, conn, med_text=med_text, ground=ground)
         key = _rule_key(p)
         if reasons:
             rejected.append({"rule_key": key, "reasons": reasons})
@@ -229,11 +232,19 @@ def generate_shadow(input_pkg: str, period_days: int = 30, *, llm_call=None,
     НЕ применяется брифом. llm_call инъектируется (тесты без API). Провенанс проставляется."""
     from datetime import date
     system = prompt_text if prompt_text is not None else _load_prompt()
-    user = f"{input_pkg}\n\n{_catalog_reference()}\n\nСформулируй диет-правила (только JSON-массив)."
+    import nutrition_ground
+    ground = nutrition_ground.for_tenant(conn)
+    user = (f"{input_pkg}\n\n{nutrition_ground.prompt_block(ground, long_horizon=False)}\n\n"
+            f"{_catalog_reference()}\n\nСформулируй диет-правила (только JSON-массив).")
     call = llm_call or _default_llm_call
-    raw = call(system, user)
-    proposals = parse_proposals(raw)
+    proposals = parse_proposals(call(system, user))
+    bad = {_rule_key(p): found for p in proposals
+           if (found := nutrition_ground.rule_contradictions(p, ground))}
+    if bad:      # одна попытка исправить; что не исправлено, отклонит критик
+        again = parse_proposals(call(system, user + "\n\nПРОШЛЫЙ ВАРИАНТ ПРОТИВОРЕЧИЛ ФАКТАМ ИЗ БАЗЫ: "
+                                     + json.dumps(bad, ensure_ascii=False) + ". Верни весь массив заново без этого."))
+        proposals = again or proposals
     provenance = {"generated_by": "monthly_consilium", "model": _model_name(),
                   "model_version_date": get_today().isoformat(),
                   "data_sources": ["profile", "hypotheses", "labs", "genome", "catalog"]}
-    return process_proposals(proposals, provenance, conn=conn, status="shadow")
+    return process_proposals(proposals, provenance, conn=conn, status="shadow", ground=ground)

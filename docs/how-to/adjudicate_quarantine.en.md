@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/adjudicate_quarantine.md sha256:a89ad7625388 -->
+<!-- translation-of: docs/how-to/adjudicate_quarantine.md sha256:f24050bb82f9 -->
 **English** · [Русский](adjudicate_quarantine.md)
 
 # How to release a pair from quarantine (issue a verdict)
@@ -16,6 +16,10 @@ awaiting a verdict,” rather than as a relationship.
 
 This state does not resolve itself. A stable next run does NOT release it from quarantine —
 before 2026-07-26 it did, and that was fixed as a bug (P1-03).
+
+Claude judges from the data, not the owner (owner's decision, 2026-10-19). `--by` records who judged:
+`claude` or `human`. Until 2027-01-01 the tool did not ask for an author and wrote `human` for everyone, so
+that mark on earlier rows says nothing about who judged.
 
 ## 1. View pending pairs
 
@@ -46,7 +50,7 @@ Admit into the belief:
 
 ```bash
 python3.11 scripts/adjudicate_quarantine.py \
-    --pair "sleep_deep×hrv" --verdict admit \
+    --pair "sleep_deep×hrv" --verdict admit --by claude \
     --reason "holds for 4 runs, epochs unchanged"
 ```
 
@@ -54,7 +58,7 @@ Reject as an artifact:
 
 ```bash
 python3.11 scripts/adjudicate_quarantine.py \
-    --pair "sleep_deep×sleep_rem" --verdict reject \
+    --pair "sleep_deep×sleep_rem" --verdict reject --by claude \
     --reason "both metrics derive from the same sleep, the link is tautological"
 ```
 
@@ -65,6 +69,14 @@ verified. The reason is the only thing a future reader will read when asking
 Exit codes: `0` — recorded · `1` — no such pending pair (check the name and epoch) ·
 `2` — usage error · `3` — database unavailable.
 
+To undo a verdict — the pair waits again, and the earlier reason stays in the record:
+
+```bash
+python3.11 scripts/adjudicate_quarantine.py \
+    --pair "sleep_deep×hrv" --verdict reopen --by claude \
+    --reason "a new year of data, recompute the relationship"
+```
+
 ## 4. Verify that the verdict REACHED the reader, not just that it was recorded
 
 This is a separate step, not paranoia: the CLI was once already broken — it called `resolve_quarantine`
@@ -74,7 +86,7 @@ without `method_epoch`, printed success, and changed nothing.
 python3.11 scripts/adjudicate_quarantine.py --all
 ```
 
-The row should show `→ admitted (human, 2026-07-29)`. But a record in a table is not yet
+The row should show `→ admitted (claude, 2026-07-29)`. But a record in a table is not yet
 a decision that has reached the reader. The full check is the next run:
 
 ```bash
@@ -88,7 +100,7 @@ After it, in the published belief (`agent_reports`, `agent_type='longitudinal_an
 - a pair without a verdict is marked `online_status: "pending_adjudication"`.
 
 If a rejected pair appears as a finding without a label, this is regression VG-R5-01, in which
-the human “no” is ignored. This probe fails on it:
+the “no” verdict is ignored. This probe fails on it:
 
 ```bash
 # on a SNAPSHOT of the canon, not on the live database (owner decision R-7)

@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/patient_answer_channel.md sha256:741fbcf4a65a -->
+<!-- translation-of: docs/explanation/patient_answer_channel.md sha256:46e1d7291436 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](patient_answer_channel.md)
@@ -7,9 +7,9 @@
 
 ## What changed
 
-- **Added invariant `assessment_catalog_and_producer_durable` (status: holds).** It is recorded that the question producer has a liveness signal on its input: the system records the fact of the background job being launched, not the number of questions raised. With rare conversations, "raised zero" is normal, and a sensor that counts questions would give a false alarm on a healthy system.
+- **Only an open or postponed task silences a doctor's test request.** A task dismissed within 90 days used to silence it too: after a duplicate clean-up requests disappeared although no open task was left.
 
-**Updated:** 2026-11-07
+**Updated:** 2027-01-01
 
 
 ## Why it exists
@@ -40,7 +40,7 @@ This channel exists precisely so that there is no such silence. Its job is to as
 
 **Uncertainty is not suppressed.** If the judge is unsure — whether a question is addressed to the patient, whether something happened — it neither stays silent nor acts blindly: the formulation is turned into a substantive question for the person. Silence remains only on a complete judge failure — the system distinguishes between failure and uncertainty.
 
-**A doctor's task is verified by meaning.** When a doctor writes "get a test done," the system checks whether there is already an open or recently closed task for the same thing. A duplicate is not created, but a trace remains in the data — a row marked to show the task is covered by an existing one. This matters: a skip without a trace could not be distinguished from a loss.
+**A doctor's task is verified by meaning.** When a doctor writes "get a test done," the system checks whether there is already an open or postponed task for the same thing. Dismissed and completed ones do not count: if the doctor asks again, the task appears again. A duplicate is not created, but a trace remains in the data — a row marked to show the task is covered by an existing one. This matters: a skip without a trace could not be distinguished from a loss.
 
 **Repeatable questionnaires also live in this channel.** Questionnaires are supplied from a catalog. If a completed questionnaire produced no scores at all — that is not a success, but a failure: the task remains open, the person is told honestly, the system warns. Previously, such an import silently closed the task as completed — there was no result, and no one saw this.
 

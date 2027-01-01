@@ -4,7 +4,8 @@
     "rotate_all",
     "unlisted_logs",
     "receipt_status",
-    "cover"
+    "cover",
+    "default_receipt"
   ],
   "depends_on": [
     {

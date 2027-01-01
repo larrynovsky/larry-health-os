@@ -110,7 +110,8 @@ def test_rows_carry_age_and_resolution(conn):
 # ── VG-R4-08: «БД занята» и «пары нет» — разные состояния, разные действия оператора ──
 # Единственная из восьми находок R4, оставшаяся без стерегущего теста: 2026-07-26
 # `grep -rl "R4-08" tests/` был пуст, а починка (коды выхода + ретрай) в CLI уже стояла.
-# Авторская проба `scripts/_verify_r4_fixes.py` оракулом не является — её не зовёт ничто.
+# Авторская проба `scripts/_verify_r4_fixes.py` оракулом не была — её не звало ничто
+# (удалена 2027-01-01).
 # Тесты бьют по ПУТИ: настоящий файл БД и настоящая блокировка SQLite, не подменённые
 # функции. R3/R4 показали цену обратного: проверка слоя проходит на сломанном пути.
 import importlib          # noqa: E402
@@ -140,7 +141,7 @@ def _run(monkeypatch, *argv):
     return adj.main()
 
 
-_VERDICT = ("--pair", "sleep_total×hrv", "--verdict", "admit",
+_VERDICT = ("--pair", "sleep_total×hrv", "--verdict", "admit", "--by", "claude",
             "--reason", "держится 4 прогона", "--epoch", "v7")
 
 
@@ -202,6 +203,29 @@ def test_unknown_pair_and_wrong_epoch_both_say_not_found(dbfile, monkeypatch, ca
     """Второй конец различения. Чужая эпоха — тот самый вход, на котором CLI был мёртв
     (rowcount=0 всегда): код обязан отличаться от «БД занята», а текст — называть эпоху."""
     assert _run(monkeypatch, "--pair", "нет×такой", "--verdict", "admit",
-                "--reason", "x", "--epoch", "v7") == adj.EXIT_NOT_FOUND
+                "--by", "claude", "--reason", "x", "--epoch", "v7") == adj.EXIT_NOT_FOUND
     assert _run(monkeypatch, *_VERDICT[:-1], "v6") == adj.EXIT_NOT_FOUND
     assert "эпохи v6" in capsys.readouterr().out
+
+
+def test_verdict_names_its_author_and_can_be_undone(dbfile, monkeypatch, capsys):
+    """До 01.01.2027 CLI всем ставил human, хотя судит Claude (решение владельца 19.10)."""
+    no_author = [x for x in _VERDICT if x not in ("--by", "claude")]
+    assert _run(monkeypatch, *no_author) == adj.EXIT_USAGE
+
+    def row():
+        c = sqlite3.connect(dbfile)
+        try:
+            return c.execute("SELECT status, resolved_by, resolution FROM passset_quarantine "
+                             "WHERE pair='sleep_total×hrv'").fetchone()
+        finally:
+            c.close()
+    assert row()[0] == "pending"
+    assert _run(monkeypatch, *_VERDICT) == adj.EXIT_OK
+    assert row()[:2] == ("admitted", "claude")
+    undo = ("--pair", "sleep_total×hrv", "--verdict", "reopen", "--by", "human", "--reason", "пересчитать",
+            "--epoch", "v7")
+    assert _run(monkeypatch, *undo) == adj.EXIT_OK
+    status, by, why = row()
+    assert (status, by) == ("pending", None) and "пересчитать" in why and "держится 4 прогона" in why
+    assert _run(monkeypatch, *undo) == adj.EXIT_NOT_FOUND, "ждущую отменять нечего"

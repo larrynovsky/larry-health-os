@@ -378,8 +378,8 @@ def _index_rows(index_md: Path) -> dict[str, tuple[str, str]]:
 STALLED_GATE_PREFIX = "thread-stalled:"
 
 
-def _retire_closed_stalled(index_md: Path, today: date) -> int:
-    """Снять карточки «нить стоит — добить или закрыть?» у нитей, закрытых в INDEX.
+def _retire_closed_stalled(index_md: Path, today: date, last: dict) -> int:
+    """Снять карточки «нить стоит — добить или закрыть?» у нитей, закрытых в INDEX или сдвинувшихся.
 
     ЗАЧЕМ (решение владельца 23.09, вариант А). Производитель карточки заводил, но не
     снимал: 23.09 на столе висели три вопроса о нитях, закрытых в тот же день, и колокол
@@ -389,7 +389,10 @@ def _retire_closed_stalled(index_md: Path, today: date) -> int:
 
     Граница вслух: машина не проверяет, что нить закрыта СЛОВОМ владельца, — она видит
     только статус в INDEX. Норма «нить закрывается по решению владельца» держится
-    ритуалом закрытия, не этим кодом."""
+    ритуалом закрытия, не этим кодом.
+
+    Движение снимает вопрос так же (01.01.2027, автор `thread_moved`): коммит по нити не старше
+    STALLED_DAYS значит, что она больше не стоит. До этого карточка висела поверх предела."""
     closed = _closed_threads(index_md)
     retired = 0
     for g in parked_decisions.list_open(today):
@@ -401,6 +404,11 @@ def _retire_closed_stalled(index_md: Path, today: date) -> int:
             parked_decisions.record_decision(
                 gid, f"вопрос снят: нить закрыта в INDEX ({closed[slug]}), "
                      f"{today.strftime('%d.%m.%Y')}", by="thread_closed")
+            retired += 1
+        elif (moved := last.get(slug)) and (today - moved).days <= STALLED_DAYS:
+            parked_decisions.record_decision(
+                gid, f"вопрос снят: по нити есть движение {moved.strftime('%d.%m.%Y')}",
+                by="thread_moved")
             retired += 1
     return retired
 
@@ -429,9 +437,9 @@ def _stalled_threads(today: date) -> dict:
               file=sys.stderr)
         return {"stalled_seen": 0, "stalled_new": 0, "stalled_waiting": 0,
                 "stalled_mailed": None, "stalled_retired": 0}
-    retired = _retire_closed_stalled(index_md, today)
-    open_threads = _open_threads(index_md)
     last = weekly_digest.thread_last_activity(today)
+    retired = _retire_closed_stalled(index_md, today, last)
+    open_threads = _open_threads(index_md)
     stalled = []
     for slug in open_threads:
         seen_on = last.get(slug)
@@ -446,9 +454,16 @@ def _stalled_threads(today: date) -> dict:
         stalled.append((rec.get("status") != "open", -(today - seen_on).days, slug))
     # Уже лежащие на столе — первыми (место занято ими), затем стоящие дольше всех.
     stalled.sort()
-    waiting = len(stalled[STALLED_OPEN_MAX:])
+    # Предел общий: карточки на столе, которых нет среди стоящих (нити нет в указателе, вернулась
+    # отложенная), тоже занимают место.
+    ours = {slug for _n, _i, slug in stalled}
+    others = sum(1 for g in parked_decisions.list_open(today)
+                 if g["id"].startswith(STALLED_GATE_PREFIX)
+                 and g["id"][len(STALLED_GATE_PREFIX):] not in ours)
+    room = max(0, STALLED_OPEN_MAX - others)
+    waiting = len(stalled[room:])
     fresh_named, aged = [], 0
-    for _new, neg_idle, slug in stalled[:STALLED_OPEN_MAX]:
+    for _new, neg_idle, slug in stalled[:room]:
         gate_id = f"{STALLED_GATE_PREFIX}{slug}"
         idle = -neg_idle
         already_open = parked_decisions.get(gate_id) is not None
@@ -602,7 +617,7 @@ def _bug_reports_to_repair(now=None) -> dict:
     from datetime import timezone
     now = now or get_now(timezone.utc)
     reports = bug_inbox.reports_since(0)
-    fixes = _bug_fixes()
+    fixes, blind = _bug_fixes(), _bug_fixes("no_evidence")
     groups: dict[str, dict] = {}
     for r in reports:
         rep, install = r["report"], r["report"]["report_id"].split(":", 1)[0]
@@ -613,9 +628,18 @@ def _bug_reports_to_repair(now=None) -> dict:
             if fix and not _after_fix(g, rep["release"], fix["fixed_in"]):
                 groups.setdefault(gid, {"fixed": fix})
                 continue
+            why = "отказ поставщика по ключу или доступу установки: чинит её владелец, строку он получает" \
+                if g and _provider_refusal(g) else None
+            unseen = blind.get(g["fp"]) if g else None
+            if unseen and not _after_fix(g, rep["release"], unseen["evidence_from"]):
+                why = (f"причина НЕ установлена: {unseen['why']}. Вернётся с отчётом от выпуска "
+                       f"{unseen['evidence_from']} или новее, где есть улики")
+            if why:
+                groups.setdefault(gid, {"no_work": why})
+                continue
             c = groups.setdefault(gid, {"fault": g, "installs": set(), "n": 0, "releases": set(),
                                         "categories": set(), "screen": []})
-            if "fixed" in c:                                   # рецидив сильнее закрытия
+            if "fixed" in c or "no_work" in c:                 # рецидив сильнее закрытия
                 c.clear()
                 c.update(fault=g, installs=set(), n=0, releases=set(), categories=set(), screen=[])
             if fix:
@@ -630,11 +654,14 @@ def _bug_reports_to_repair(now=None) -> dict:
                 c["detail"] = list(dict.fromkeys([*c.get("detail", []), *g["detail"]]))[:MAX_DETAIL]
     closed = 0
     for gid, c in groups.items():
-        if "fixed" in c:
+        if "fixed" in c or "no_work" in c:
             rec = parked_decisions.get(gid)
             if rec and rec.get("status") != "resolved":
-                parked_decisions.record_decision(
-                    gid, f"исправлено в {c['fixed']['commit']}, выпуск {c['fixed']['fixed_in']}", by="fixed")
+                if "no_work" in c:
+                    parked_decisions.record_decision(gid, c["no_work"], by="not_on_desk")
+                else:
+                    parked_decisions.record_decision(
+                        gid, f"исправлено в {c['fixed']['commit']}, выпуск {c['fixed']['fixed_in']}", by="fixed")
                 closed += 1
             continue
         g = c["fault"]
@@ -660,13 +687,21 @@ def _bug_reports_to_repair(now=None) -> dict:
     return {"bug_reports": len(reports), "bug_report_cards": len(groups), "bug_report_closed": closed}
 
 
-def _bug_fixes() -> dict:
-    """{отпечаток: {commit, fixed_in}} из bug_fixes.yaml. Нет файла — пусто: тогда ни одна
+def _provider_refusal(fault: dict) -> bool:
+    """Поставщик не пустил ключ установки (401/403 из llm_client). Кодом у нас это не чинится, а строку
+    человеку даёт llm_client.fault_person_key (745298d). 400 и 429 сюда не входят: они бывают и нашими."""
+    return fault["type"] in ("PermissionDeniedError", "AuthenticationError") and \
+        any(a.startswith("llm_client.py:") for a in fault["at"])
+
+
+def _bug_fixes(section: str = "fixes") -> dict:
+    """{отпечаток: запись} раздела bug_fixes.yaml: fixes — исправленные, no_evidence — те, по которым
+    в отчётах старых выпусков причину установить нечем. Нет файла — пусто: тогда ни одна
     карточка не закрывается, как и до реестра (не хуже прежнего)."""
     import yaml
     path = Path(__file__).resolve().parent / "bug_fixes.yaml"
     try:
-        return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("fixes") or {}
+        return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get(section) or {}
     except OSError:
         return {}
 

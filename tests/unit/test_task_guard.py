@@ -617,3 +617,44 @@ def test_ok_status_with_broken_body_is_invalid_response_not_network(world, body)
     assert [r['reason'] for r in journal(w) if r['judge'] == 'jev'] == ['invalid_response']
     tech, = faults
     assert tech.endswith('(invalid_response)'), tech
+
+
+# ── писатели, которые сторожа не зовут (31.12: четыре источника задач жили без журнала) ──
+
+def _rows(w):
+    return {(r['open_task_id'], r['judge'], r['verdict'], r['reason']) for r in journal(w)}
+
+
+def test_writer_without_guard_gets_deterministic_audit_without_network(world):
+    old = world.db.add_task('Сдать ферритин', type='lab_test')
+    other = world.db.add_task('погулять', type='action')
+    world.db.add_task('закрытая', type='action', status='completed')
+    tid = tasks_db.save_task(source='assessment_scheduler', type_='lab_test', content='Сдать ферритин')
+    assert _rows(world) == {(old, 'det', 'duplicate', 'shared_analyte_deadline'),
+                            (other, 'det', 'unjudged', 'det_only')}
+    assert {r['new_task_id'] for r in journal(world)} == {tid} and world.calls == []
+
+
+def test_direct_insert_writer_is_audited(world):
+    import hypothesis_resolution as hr
+    old = world.db.add_task('погулять', type='action')
+    tid = hr._create_task_if_needed('Проверить выдуманное предположение', 7)
+    assert tid and _rows(world) == {(old, 'det', 'unjudged', 'det_only')}
+
+
+def test_det_audit_obeys_off_and_never_doubles_a_called_guard(world):
+    world.db.add_task('погулять', type='action')
+    tasks_db.save_task(source='x', type_='action', content='сторожа звали, пар нет', guard_verdicts=[])
+    config_db.upsert_config('tasks.guard_mode', value_text='off')
+    tasks_db.save_task(source='x', type_='action', content='сторож выключен')
+    assert journal(world) == []
+
+
+def test_det_audit_storage_failure_keeps_the_task(world, monkeypatch):
+    world.db.add_task('погулять', type='action')
+    faults = []
+    monkeypatch.setattr(notify, 'fault', lambda text, **kw: faults.append(text))
+    world.db.execute("CREATE TRIGGER broken BEFORE INSERT ON task_guard_journal "
+                     "BEGIN SELECT RAISE(ABORT, 'synthetic'); END")
+    tid = tasks_db.save_task(source='x', type_='action', content='новая')
+    assert tasks_db.get_task(tid)['content'] == 'новая' and journal(world) == [] and len(faults) == 1

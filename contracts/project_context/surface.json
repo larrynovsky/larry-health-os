@@ -1,0 +1,22 @@
+{
+  "module": "project_context/surface",
+  "public": ["declared_name", "surface_drift", "surface_report"],
+  "depends_on": [
+    {"module": "project_context/indexer", "uses": ["contract_sidecars"], "why": "единственный ридер сайдкаров"},
+    {"module": "project_context/dispgate", "uses": ["_module_publics"], "why": "та же граница «публичного», что у K1; сиблинг пакета"}
+  ],
+  "disposability": {
+    "verdict": "disposable",
+    "items": {
+      "D1": "один предмет: имена в контракте против имён в модуле, для всех контрактов корня",
+      "D2": "три функции: разбор записи public, расхождения, текст с кодом выхода; служебное — _defined, _top_names, _module_file",
+      "D3": "indexer.contract_sidecars и сиблинг dispgate._module_publics",
+      "D4": "~110 строк",
+      "D5": "tests/consistency/test_contract_surface.py — репозиторий без расхождений и синтетика на каждую ветку; 6 мутаций краснеют",
+      "D6": "общий инвариант с K1 — граница публичного берётся из dispgate, а не повторяется"
+    },
+    "rationale": "Переписывается с нуля по этому контракту и тесту: вход — каталог contracts/ и исходники, выход — список расхождений.",
+    "date": "2026-12-31",
+    "oracle": "tests/consistency/test_contract_surface.py"
+  }
+}

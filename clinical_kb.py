@@ -277,14 +277,21 @@ def patient_med_text(conn, profile: dict | None = None) -> str:
     return txt.lower()
 
 
+def bmi_of(profile: dict | None) -> float | None:
+    """ИМТ из профиля. Вес там со штампом даты («70.5 (замер ГГГГ-ММ-ДД)», пишет
+    profile_reconciler): float() на нём молча падал, и правила низкого ИМТ не работали (01.01.2027)."""
+    ident = (profile or {}).get("identity", {}) or {}
+    size = [re.match(r"\s*(\d+(?:[.,]\d+)?)", str(ident.get(k) or "")) for k in ("height_cm", "weight_kg")]
+    if not all(size):
+        return None
+    h, w = (float(m.group(1).replace(",", ".")) for m in size)
+    return round(w / (h / 100.0) ** 2, 1) if h > 0 else None
+
+
 def _bmi(conn) -> float | None:
     try:
-        prof = _db().get_profile_context() or {}
-        ident = prof.get("identity", {}) or {}
-        h = float(ident.get("height_cm")) / 100.0
-        w = float(ident.get("weight_kg"))
-        return round(w / (h * h), 1) if h > 0 else None
-    except Exception:  # silent-ok: нет/битый рост-вес → BMI неизвестен
+        return bmi_of(_db().get_profile_context())
+    except Exception:  # silent-ok: профиль недоступен → BMI неизвестен
         return None
 
 

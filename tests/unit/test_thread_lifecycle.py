@@ -21,8 +21,10 @@
 from __future__ import annotations
 
 import os
+import site
 import subprocess
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -59,6 +61,8 @@ def _env(home: Path):
     # Деревья нитей живут в $HOME/.worktrees — уводим HOME в песочницу, иначе
     # тест насорил бы в настоящем каталоге владельца.
     e["HOME"] = str(home)
+    # PyYAML на станке лежит в пользовательском каталоге Python, а его адрес считают от HOME.
+    e["PYTHONUSERBASE"] = site.getuserbase()
     return e
 
 
@@ -92,6 +96,14 @@ def _построить(tmp: Path, *, отдельный_gitdir: bool):
     shutil.copy(REPO_ROOT / "scripts" / "git-hooks" / "finish_lock_guard.sh",
                 repo / "scripts" / "git-hooks" / "finish_lock_guard.sh")
     (repo / "scripts" / "git-hooks" / "finish_lock_guard.sh").chmod(0o755)
+
+    # Суд новых открытых строк (C-233) — настоящий. Зоны песочницы закрывают всё, чтобы
+    # остальные тесты не читали строк; свои тесты открывают зону сами (_открыть_зону).
+    for имя in ("scripts/public_mirror.py", "pii_census.py"):
+        shutil.copy(REPO_ROOT / имя, repo / имя)
+    (repo / "publication_zones.yaml").write_text(
+        'private:\n  - glob: "*"\n    why: песочница\n', encoding="utf-8")
+    (repo / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
 
     журнал = tmp / "calls.log"
     # Подставной деплой: настоящий пушит на Studio, здесь только отмечается.
@@ -1479,3 +1491,79 @@ def test_interrupted_finish_releases_queue_and_stops_children(песочница
         if proc.poll() is None:
             proc.terminate()
             proc.wait(timeout=85)
+
+
+# ── Новые открытые строки прочитаны (C-233, решение владельца 2027-01-01) ─────
+
+def _открыть_зону(repo: Path, home: Path) -> None:
+    (repo / "publication_zones.yaml").write_text(
+        'private:\n  - glob: "private/*"\n    why: t\n', encoding="utf-8")
+    (repo / "private").mkdir()
+    (repo / "private" / "журнал.md").write_text("личное, выдумано\n", encoding="utf-8")
+    _git(repo, "add", "-A", home=home)
+    _git(repo, "commit", "-qm", "зона открыта", home=home)
+
+
+def _строки(repo: Path, home: Path, slug: str) -> tuple[str, str]:
+    r = subprocess.run([sys.executable, "scripts/public_mirror.py", "--thread-lines", f"thread/{slug}"],
+                       cwd=str(repo), capture_output=True, text=True, timeout=60, env=_env(home))
+    assert r.returncode == 0, r.stderr
+    return r.stdout, r.stdout.strip().rsplit(" ", 1)[-1]
+
+
+def test_непрочитанные_открытые_строки_останавливают_закрытие_до_прогона(песочница):
+    repo, home, журнал = песочница
+    _открыть_зону(repo, home)
+    _start(repo, home, "chtenie")
+    tree = home / ".worktrees" / РЕПО / "chtenie"
+    _коммит_в_нити(tree, home, "пример.py", "# рейс ZZ 000, выдумано\n")
+    _звали(журнал)
+    было = _git(repo, "rev-parse", "main", home=home).stdout
+
+    r = _finish(repo, home, "chtenie")
+    вывод, отметка = _строки(repo, home, "chtenie")
+    assert r.returncode == 18, r.stdout + r.stderr
+    assert отметка not in r.stdout + r.stderr, "отметка подсказана мимо чтения"
+    assert "tests" not in _звали(журнал) and _git(repo, "rev-parse", "main", home=home).stdout == было
+    assert "рейс ZZ 000" in вывод
+
+    # Суд сломан — отказ, и причина названа верно, а не «не прочитано».
+    _git(repo, "rm", "-q", "pii_census.py", home=home)
+    _git(repo, "commit", "-qm", "суд сломан", home=home)
+    r = _finish(repo, home, "chtenie", THREAD_FINISH_PUBLIC_READ=отметка)
+    assert r.returncode == 18 and "суд новых открытых строк не отработал" in r.stderr, r.stdout + r.stderr
+    _git(repo, "revert", "--no-edit", "HEAD", home=home)
+
+    # Правка после чтения гасит отметку: прочитано было другое.
+    _коммит_в_нити(tree, home, "пример.py", "# рейс ZZ 000, выдумано\n# ещё строка\n")
+    assert _finish(repo, home, "chtenie", THREAD_FINISH_PUBLIC_READ=отметка).returncode == 18
+
+    _, отметка = _строки(repo, home, "chtenie")
+    _коммит_в_главной(repo, home, "сосед двинул main")       # ребейз отметку не гасит
+    r = _finish(repo, home, "chtenie", THREAD_FINISH_PUBLIC_READ=отметка)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert отметка in _git(repo, "log", "--merges", "-1", "--format=%B", home=home).stdout
+
+
+def test_чтение_видит_переезд_из_закрытой_зоны_и_не_показывает_закрытое(песочница):
+    """Переименование без правки даёт пустой дифф, а наружу уезжает весь файл."""
+    repo, home, _ = песочница
+    _открыть_зону(repo, home)
+    _start(repo, home, "pereezd")
+    tree = home / ".worktrees" / РЕПО / "pereezd"
+    _git(tree, "mv", "private/журнал.md", "журнал.md", home=home)
+    _коммит_в_нити(tree, home, "private/новое.md", "остаётся дома\n")
+    _коммит_в_нити(tree, home, "плюсы.md", "++ строка с плюсами\n")
+    _коммит_в_нити(tree, home, "f.txt", "base\n++ и в старом файле\n")
+    вывод, _ = _строки(repo, home, "pereezd")
+    assert "личное, выдумано" in вывод and "остаётся дома" not in вывод
+    assert "++ строка с плюсами" in вывод and "++ и в старом файле" in вывод
+
+
+def test_открытие_зоны_показывает_файл_который_нить_не_трогала(песочница):
+    repo, home, _ = песочница
+    _открыть_зону(repo, home)
+    _start(repo, home, "zona")
+    tree = home / ".worktrees" / РЕПО / "zona"
+    _коммит_в_нити(tree, home, "publication_zones.yaml", 'private:\n  - glob: "нет/*"\n    why: t\n')
+    assert "личное, выдумано" in _строки(repo, home, "zona")[0]

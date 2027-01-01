@@ -1,7 +1,13 @@
 {
   "module": "gp_context",
   "public": [
-    "build_gp_context"
+    "build_gp_context",
+    "absent_claims_contradicted",
+    "annotate_lab_recency",
+    "documents_answering_absence",
+    "judge_absence_claims",
+    "recommendations_without_evidence",
+    "strip_lab_recency"
   ],
   "depends_on": [
     {

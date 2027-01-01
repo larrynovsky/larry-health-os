@@ -57,7 +57,8 @@ to your domain (lab canon, normal thresholds).
 
 - A card from the morning check — when its finding is absent from today's check or
   it has become "for your information" (`standing`). Record author — `not_on_desk`.
-- A card "thread is stalled — finish or close?" — when the thread is closed. Author — `thread_closed`.
+- A card "thread is stalled — finish or close?" — when the thread is closed (author `thread_closed`)
+  or is moving again (author `thread_moved`). At most five such cards are on the desk, old ones included.
 
 Neither of the above is recorded as your response.
 

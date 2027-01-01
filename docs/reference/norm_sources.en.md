@@ -1,4 +1,4 @@
-<!-- translation-of: docs/reference/norm_sources.md sha256:1137e7a7256d -->
+<!-- translation-of: docs/reference/norm_sources.md sha256:7ee2ab52eadb -->
 **English** · [Русский](norm_sources.md)
 
 # Where to obtain norms: a map of accepted sources
@@ -36,7 +36,7 @@ Third — and here I am correcting myself on the same day. The first measurement
 
 | Source | What it provides | Access | Reliability | Cadence |
 |---|---|---|---|---|
-| **EFLM Biological Variation Database** (biologicalvariation.eu) | CV_I, CV_G for 132 measurands (global meta-estimates), >2400 datasets from ~550 publications; RCV calculator with your CV_A; analytical performance specifications | **Free, no registration; JSON API `/api/measurands`** (median, CI, number of studies, matrix, `updated_at` — a ready-made freshness sensor) | Every study assessed with BIVAC (grade A–D), meta-analysis includes only BIVAC-compatible studies; STARBIV reporting standard (2024) | Live, growing |
+| **EFLM Biological Variation Database** (biologicalvariation.eu) | CV_I, CV_G for 132 measurands (global meta-estimates), >2400 datasets from ~550 publications; RCV calculator with your CV_A; analytical performance specifications | **Free, no registration; website**; since 2026-12-30 the API is closed to programs, checked by hand once a year | Every study assessed with BIVAC (grade A–D), meta-analysis includes only BIVAC-compatible studies; STARBIV reporting standard (2024) | Live, growing |
 | Primary BV studies on tumor markers | Erden 2008 (see §0): CA19-9/CEA/AFP on Architect | PubMed | One study, 49 healthy subjects, 4 time points — likely a low BIVAC grade | — |
 
 **What applies.** RCV = √2 · Z · √(CV_A² + CV_I²). CV_I comes from EFLM; ask the laboratory for CV_A (within-laboratory reproducibility by analyte; they are required to know it), or use EFLM specifications as an upper bound. This is the only correct way to answer “is the shift in the series larger than the noise?” — and it beats our `p10_personal` over 90 days and the 50% `lab_trend_thresholds`. An index of individuality CV_I/CV_G < 0.6 indicates that the population interval is useless for the analyte and a personal baseline is needed (creatinine, TSH, ferritin, tumor markers).

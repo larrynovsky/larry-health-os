@@ -553,7 +553,7 @@ def extract_tasks_from_report(report_text: str, source: str,
     # словарь, и всё создаётся, как до неё.
     _dups = {}
     try:
-        _known = db.get_tasks_known_to_person(dismissed_recall_days())
+        _known = db.get_tasks_known_to_person()
         _dups = judge_task_duplicates(
             [{"id": str(i), "type": t.get("type"), "text": t.get("content")}
              for i, t in enumerate(tasks_raw)
@@ -669,13 +669,21 @@ extract_tasks = extract_tasks_from_report
 # ЦЕЛИКОМ уже есть. Лишняя задача стоит одной строки в списке; потерянная просьба
 # врача — молчания, которое снаружи не видно.
 #
-# Сколько дней снятая человеком задача не возвращается — решение владельца 02.10:
-# 90. Число — данные (system_config), здесь только seed для пустой установки.
+# Покрывает только то, что человек ДЕРЖИТ: открытая или отложенная задача. До 01.01.2027
+# покрывала и снятая за 90 дней (решение владельца 02.10), и снятое «чисткой дублей» глушило
+# саму просьбу врача, когда открытой задачи на анализ уже не было (замер 01.01.2027). Правило сменил Claude по поручению владельца доделать работу; прямых
+# слов владельца о самом правиле нет. Откат — вернуть "dismissed" в HELD_STATUSES и окно в
+# вызов get_tasks_known_to_person.
+HELD_STATUSES = ("open", "snoozed")
+
+# Окно памяти о снятых: судья его не читает. Читают подсказки моделям (оценка гипотез,
+# сообщение конституций), где снятое — сведение, а не отказ создать задачу.
+# Число — данные (system_config), здесь только seed для пустой установки.
 RECALL_KEY = "tasks.dismissed_recall_days"
 RECALL_SEED_DAYS = 90
 
 TASK_DEDUP_PROMPT = """Ты сверяешь НОВЫЕ задачи из отчёта врача с задачами, которые у человека УЖЕ есть
-(открытые или недавно снятые им самим как ненужные).
+(открытые или отложенные).
 
 Для каждой новой задачи:
 1. Разложи её на отдельные просьбы: каждый анализ — отдельная просьба («сдать ALT, AST» —
@@ -761,8 +769,7 @@ def _dedup_once(new_items: list[dict], known: list[dict]) -> dict:
     listing = ["НОВЫЕ:"]
     listing += [f"{it['id']}: [{it.get('type') or '?'}] {it['text']}" for it in new_items]
     listing.append("\nУЖЕ ЕСТЬ:")
-    listing += [f"#{k['id']} [{'снята' if k.get('status') == 'dismissed' else 'открыта'}]"
-                f" [{k.get('type') or '?'}] {k.get('content') or ''}" for k in known]
+    listing += [f"#{k['id']} [{k.get('type') or '?'}] {k.get('content') or ''}" for k in known]
     try:
         response = _get_client().messages.create(task="task_agent._dedup_once",
             model=hai_core.get_model(DEDUP_MODEL_ROLE),
@@ -794,11 +801,15 @@ def _shadow_task_guard(task: dict, batch) -> list[dict]:
 def judge_task_duplicates(new_items: list[dict], known: list[dict]) -> dict:
     """{id_новой: {verdict, ids, reason}} для каждой новой задачи, которую судья рассудил.
 
+    Снятые и выполненные из `known` отбрасываются ЗДЕСЬ, у единственного дома правила:
+    просьбу глушит только задача, которую человек держит (HELD_STATUSES).
+
     Отсутствие id в ответе значит «создать» — FAIL-OPEN, и это зеркало асимметрии цены:
     судья, который упал, не должен стоить человеку недели без задач от врача. Потерянные
     вердикты переспрашиваются один раз (тот же приём, что у судьи адресации, 28.09).
     Полный отказ — в журнал сбоев: тихий откат к старому поведению без датчика сделал бы
     дубли невидимо вернувшимися."""
+    known = [k for k in known if k.get("status") in HELD_STATUSES]
     if not new_items or not known:
         return {}
     out = _dedup_once(new_items, known)

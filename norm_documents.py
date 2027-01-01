@@ -1,6 +1,6 @@
 """Норма выводится из документов, не набирается (нить norm-from-documents, 2026-09-02).
 
-Один домен: ДОКУМЕНТ (CTCAE xlsx, EFLM API) → СНИМОК в репо (data/norm_docs/*.json, с
+Один домен: ДОКУМЕНТ (CTCAE xlsx, база EFLM) → СНИМОК в репо (data/norm_docs/*.json, с
 checksum) → СТРОКИ нормы для сида. Ни одного числа нормы в коде: числа приходят из файла
 документа, карты термов — данные (ctcae_lab_terms.json). Сеть трогает только fetch_*;
 сид и safety_net читают снимки — БД не зависит от сети на старте.
@@ -9,7 +9,7 @@ checksum) → СТРОКИ нормы для сида. Ни одного чис�
 модели (HGB 12/10/8 = грейды анемии, PLT 100/50/20 вместо 75/50/25, ALT «3x/7x» вместо
 3x/5x/20x). Между таблицей и базой стоял пересказ — модуль убирает ровно его.
 
-Публичный контракт: import_ctcae, snapshot_ctcae, fetch_ctcae, load_ctcae_rows, fetch_eflm,
+Публичный контракт: import_ctcae, snapshot_ctcae, fetch_ctcae, load_ctcae_rows,
 load_eflm, rcv_pct, documents, guideline_cadences, guideline_statements, remote_state. Остальное _private.
 
 Справочник реестра и снимков: docs/reference/norm_documents.md. Карта внешних источников
@@ -47,7 +47,9 @@ TERMS_PATH = CTCAE_FILES[CTCAE_CURRENT]["terms"]
 CTCAE_XLSX = CTCAE_FILES[CTCAE_CURRENT]["xlsx"]
 CTCAE_SNAPSHOT = CTCAE_FILES[CTCAE_CURRENT]["snapshot"]
 EFLM_SNAPSHOT = DOCS_DIR / "eflm_bv.json"
-EFLM_API = "https://biologicalvariation.eu/api/measurands"
+# API закрыт для программ (403: выгрузка только с письменным разрешением EFLM, 30.12.2026). Код сайт не
+# спрашивает: раз в год человек или агент сверяет цифры на сайте (решение владельца 01.01.2027).
+EFLM_SITE = "https://biologicalvariation.eu/"
 SCHEDULES_PATH = DOCS_DIR / "schedules.json"
 
 # Реестр документов — ДАННЫЕ: версия, дата, где лежит, когда проверять следующую версию.
@@ -65,8 +67,8 @@ DOCUMENTS = [
      "local": str(CTCAE_FILES["CTCAE_v6.0"]["xlsx"].relative_to(ROOT)), "kind": "decision_threshold",
      "next_check_days": 365, "applies_to": "oncology"},
     {"id": "EFLM_BV", "name": "EFLM Biological Variation Database (meta CV_I/CV_G)", "version": "api",
-     "issued": None, "url": EFLM_API, "local": str(EFLM_SNAPSHOT.relative_to(ROOT)),
-     "kind": "personal", "next_check_days": 30, "applies_to": "*"},
+     "issued": None, "url": EFLM_SITE, "local": str(EFLM_SNAPSHOT.relative_to(ROOT)),
+     "kind": "personal", "next_check_days": 365, "applies_to": "*"},
 ]
 # Документы ТЕНАНТА (гайдлайны наблюдения по его эпизодам, решения его лечащего врача) — данные,
 # не код: data/norm_docs/documents_tenant.json, приватная зона (решение владельца 2026-09-23 —
@@ -86,7 +88,7 @@ def _schedules() -> dict:
 
 def documents() -> list[dict]:
     """Реестр документов с локальным checksum и local_state — тем же видом состояния, что
-    даёт remote_state (sha256 тела для файлов, max(updated_at) для EFLM): сравнимы напрямую."""
+    даёт remote_state (sha256 тела для файлов); у EFLM — max(updated_at) снимка, для чтения человеком."""
     out = []
     for d in DOCUMENTS:
         d = dict(d)
@@ -308,52 +310,6 @@ def load_ctcae_rows(path: Path | str = CTCAE_SNAPSHOT) -> dict:
 
 
 # ── EFLM: биологическая вариация → RCV ────────────────────────────────────────────
-def _eflm_select(data: list) -> tuple[dict, list]:
-    """Какие измеранды EFLM берёт установка (решение владельца 25.09, нить eflm-rule): ВСЕ, у
-    которых есть мета-оценка CV_I и чьё display_name словарь канона (lab_canon) сводит к
-    каноническому имени. Ручной карты нет — состав следует за словарём и ничего не говорит о
-    том, кто установил. Возврат ({канон: (измеранд, мета)}, [конфликты]). Два измеранда в один
-    канон — ни один не берётся: выбрать между ними значит угадать, какой из них «тот».
-    Чистая функция, без сети — оракул tests/unit/test_eflm_rule.py."""
-    import lab_canon
-    hits: dict = {}
-    for m in data:
-        meta = next((x for x in m.get("metas", []) if x.get("cvi")), None)
-        if not meta:
-            continue
-        canon = lab_canon.normalize(m["analyte"]["display_name"].strip())
-        if canon in lab_canon.CANONICALS:
-            hits.setdefault(canon, []).append((m, meta))
-    clash = sorted(c for c, v in hits.items() if len(v) > 1)
-    return {c: v[0] for c, v in hits.items() if len(v) == 1}, clash
-
-
-def fetch_eflm(dest: Path | str = EFLM_SNAPSHOT, timeout: int = 60) -> Path:
-    """GET /api/measurands → снимок аналитов, которые узнаёт словарь канона (_eflm_select)."""
-    import logging
-    import urllib.request
-    with urllib.request.urlopen(EFLM_API, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode("utf-8"))["data"]
-    picked, clash = _eflm_select(data)
-    if clash:
-        logging.getLogger(__name__).warning(
-            "EFLM: несколько измерандов сводятся к одному канону %s — не взят ни один", clash)
-    out = {"source": EFLM_API, "fetched": str(get_today()), "analytes": {}}
-    for canon, (m, meta) in sorted(picked.items()):
-        out["analytes"][canon] = {
-            "eflm_id": m["analyte"]["id"], "display_name": m["analyte"]["display_name"].strip(),
-            "matrix": meta["matrix"]["matrix_expansion"],
-            "cvi_median": float(meta["cvi"]["median"]), "cvi_lower": float(meta["cvi"]["lower"]),
-            "cvi_upper": float(meta["cvi"]["upper"]), "cvi_n": meta["cvi"]["number_used"],
-            "cvg_median": float(meta["cvg"]["median"]) if meta.get("cvg") else None,
-            "updated_at": meta["cvi"]["updated_at"],
-        }
-    if not out["analytes"]:
-        raise ValueError("EFLM: словарь канона не узнал ни одного измеранда — API сменил форму?")
-    Path(dest).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    return Path(dest)
-
-
 def load_eflm(path: Path | str = EFLM_SNAPSHOT) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -417,17 +373,11 @@ def confirmation_metrics() -> set[str]:
 
 # ── свежесть документов ────────────────────────────────────────────────────────────
 def remote_state(doc: dict, timeout: int = 30) -> str | None:
-    """Наблюдаемое состояние удалённого документа: sha256 тела для файлов; для EFLM —
-    max(updated_at) по аналитам, которые берёт установка (_eflm_select). None, если документ без URL-состояния
-    (DOI-страницы гайдлайнов не сравниваются по телу — их версия проверяется руками).
+    """Наблюдаемое состояние удалённого документа: sha256 тела для файлов. None —
+    документ сверяют руками: DOI-страницы гайдлайнов не сравниваются по телу, API EFLM закрыт для программ.
     Сеть — только здесь; вызывающий (ночной датчик) решает, что значит «изменилось»."""
     import urllib.request
     url = doc.get("url") or ""
-    if doc["id"] == "EFLM_BV":
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))["data"]
-        upd = [meta["cvi"]["updated_at"] for _m, meta in _eflm_select(data)[0].values()]
-        return max(upd) if upd else None
     if url.endswith((".xlsx", ".pdf", ".xls")):
         with urllib.request.urlopen(url, timeout=timeout) as resp:
             return hashlib.sha256(resp.read()).hexdigest()

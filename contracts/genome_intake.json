@@ -3,7 +3,10 @@
   "public": [
     "sniff",
     "process_pending",
-    "run_one"
+    "run_one",
+    "chip_identity_limits",
+    "run_vcf",
+    "unsupported_receipt"
   ],
   "depends_on": [
     {

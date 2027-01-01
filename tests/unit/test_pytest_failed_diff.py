@@ -224,7 +224,7 @@ def _ids(out_text: str, tmp_path: Path) -> list[str]:
     script = _fn_source() + f'\npytest_failed_ids "{out}"\n'
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=20)
     assert r.returncode == 0, r.stderr
-    return r.stdout.split()
+    return r.stdout.splitlines()
 
 
 def test_red_run_without_failed_lines_is_named(tmp_path):
@@ -248,6 +248,12 @@ def test_error_lines_are_named_too(tmp_path):
     out = "FAILED tests/a.py::t1 - boom\nERROR tests/b.py::t2 - fixture\n"
     assert _ids(out, tmp_path) == ["tests/a.py::t1", "tests/b.py::t2"]
     assert _ids("ERROR tests/b.py::t2 - x\n", tmp_path) == ["tests/b.py::t2"]
+
+
+def test_ids_keep_parameters_with_spaces_and_skip_captured_logs(tmp_path):
+    """31.12: «[a b]» обрезался до «[a», а строка захваченного журнала «ERROR    модуль:…» давала пустое имя."""
+    out = "FAILED tests/a.py::t[a b] - boom\nFAILED tests/a.py::t[a c] - boom\nERROR    root:x.py:1 text\nERROR tests/c.py\n"
+    assert sorted(_ids(out, tmp_path)) == ["tests/a.py::t[a b]", "tests/a.py::t[a c]", "tests/c.py"]
 
 
 def test_nightly_summary_lists_errors():

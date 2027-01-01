@@ -1,6 +1,6 @@
 {
   "module": "finding_identity",
-  "public": ["finding_key", "finding_class"],
+  "public": ["finding_key", "finding_class", "class_of_warning"],
   "depends_on": [],
   "disposability": {
     "verdict": "disposable",

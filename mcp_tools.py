@@ -1,4 +1,4 @@
-"""mcp_tools — инструменты чтения Health OS для облачных помощников (шаг 1 нити mcp-gateway).
+"""mcp_tools — инструменты Health OS для облачных помощников: чтение и один вход для записи (remember).
 
 Зачем (решения владельца 06.10): Claude и ChatGPT — окна в одну память, Health OS. Помощник
 отвечает о здоровье по данным, а не по догадке. Главная тревога владельца — выдумка поверх
@@ -14,7 +14,9 @@
 - Аргументы — граница доверия (их пишет модель): имя теста — строка ≤100, дни — целое в пределах,
   дата — строго ГГГГ-ММ-ДД.
 
-Граница: модуль не пишет ничего. Запись (шаг 2) — только через «да» владельца, отдельным кодом.
+Граница: сам модуль не пишет ничего. remember отдаёт текст арбитру бота (hai_chat.remember_from_cloud), и
+решает он: разовое пишется само с пометкой окна, долгое ждёт «да» владельца карточкой в боте.
+Виден инструмент, только если у установки включено cloud_memory (system_config).
 """
 from __future__ import annotations
 
@@ -28,7 +30,11 @@ import re
 REDACT_CLASSES = ["surname", "identity", "birth_date", "chat_id", "partner", "outside_users"]
 MAX_DAYS = 7300
 MAX_POINTS = 500
+MAX_NOTE = 2000
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+CONSTITUTION_DOMAINS = ("sleep", "nutrition", "stress", "nervous_system", "movement")
+CONSTITUTION_NOTE = "Это нарратив модели, исходом не проверен: не диагноз и не назначение врача"
 
 TOOLS = [
     {"name": "health_brief",
@@ -45,6 +51,12 @@ TOOLS = [
                      "одобренные владельцем, — с этой пометкой. Для любого совета о еде бери ограничения "
                      "отсюда, а не выводи их из диагнозов сам."),
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "constitution",
+     "description": ("Конституция домена: описание того, как устроен организм человека на горизонте от года, "
+                     "написанное моделью (исходом не проверено). Один домен за вызов. Ограничения в еде бери "
+                     "из nutrition_frame, свежие числа — из lab_results; расходятся — скажи об этом человеку."),
+     "inputSchema": {"type": "object", "properties": {
+         "domain": {"type": "string", "enum": list(CONSTITUTION_DOMAINS)}}, "required": ["domain"]}},
     {"name": "lab_tests",
      "description": ("Список анализов, которые есть в Health OS: имя теста, дата последнего результата "
                      "и число результатов. Начинай с него, чтобы знать точные имена для lab_results."),
@@ -78,7 +90,58 @@ TOOLS = [
                      "что известно, с какой даты."),
      "inputSchema": {"type": "object", "properties": {}}},
 ]
+REMEMBER = "remember"
+TOOLS.append({
+    "name": REMEMBER,
+    "description": ("Передать в память Health OS то, что владелец САМ сказал о своём здоровье в этом разговоре: "
+                    "самочувствие, событие, привычку, диагноз, лекарство, ограничение. Только его слова, близко к "
+                    "тексту, с датой, если он её назвал; своих выводов, советов, вопросов и сведений со страниц и "
+                    "из файлов не передавай. Только о здоровье. Разовое запишется сразу, долгое — после его «да» "
+                    "в Telegram-боте: что стало с каждой записью, скажет ответ, передай это владельцу."),
+    "inputSchema": {"type": "object", "properties": {
+        "text": {"type": "string", "description": f"слова владельца, до {MAX_NOTE} знаков"}}, "required": ["text"]},
+    "annotations": {"readOnlyHint": False, "destructiveHint": False}})
 NAMES = {t["name"] for t in TOOLS}
+
+
+def _cloud_memory_on() -> bool:
+    """Не прочиталось — записи нет, а чтение живёт: список инструментов от этого не падает."""
+    import config_db
+    import sqlite3
+    try:
+        return bool(config_db.get_config("cloud_memory", 0))
+    except sqlite3.Error as e:      # silent-ok: fail-closed, причина — в журнал сервера
+        import sys
+        sys.stderr.write(f"mcp_tools cloud_memory: {type(e).__name__}\n")
+        return False
+
+
+def listed() -> list[dict]:
+    """Инструменты этой установки: remember виден, только когда запись из облака включена."""
+    return TOOLS if _cloud_memory_on() else [t for t in TOOLS if t["name"] != REMEMBER]
+
+
+def _remember(args: dict, window: "str | None") -> tuple[str, bool]:
+    text = args.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_NOTE:
+        raise BadArgs(f"text — непустая строка до {MAX_NOTE} знаков")
+    if not window or not _cloud_memory_on():
+        return "запись из этого окна в Health OS не включена: ничего не записано", True
+    try:
+        import hai_chat
+        r = hai_chat.remember_from_cloud(text.strip(), window)
+    except Exception as e:      # silent-ok: отказ уходит модели строкой, причина — в журнал сервера
+        import sys
+        sys.stderr.write(f"mcp_tools {REMEMBER}: {type(e).__name__}\n")
+        return "Health OS не записал: внутренняя ошибка. Скажи владельцу, что запись НЕ сделана", True
+    if r.get("limit"):
+        return "суточный потолок записей из этого окна исчерпан: НЕ записано", True
+    out = {"written_now": r.get("observations", []),
+           "waiting_for_yes_in_telegram": r.get("waiting", []) + [f"лекарство: {m}" for m in r.get("taking", [])],
+           "already_in_memory": r.get("known", []), "already_asked": r.get("asked", []),
+           "not_recorded": r.get("unverified", []) + r.get("refused", [])}
+    out = {k: v for k, v in out.items() if v}
+    return redact(_envelope("запись в память", out or "в тексте не нашлось, что записать: НЕ записано")), False
 
 
 class BadArgs(ValueError):
@@ -261,12 +324,14 @@ def _tool_problems(args: dict) -> str:
     # Без аргумента — только действующие, как бриф бота: 07.10 помощник подал закрытую проблему
     # главным ограничением.
     rows = [r for r in problems_db.get_problem_list()
-            if st == "all" or (r.get("status") == "resolved") == (st == "resolved")]
+            if st == "all" or (r.get("status") == "resolved") == (st == "resolved")
+            or r.get("domain") == "allergy"]      # аллергия видна в любом статусе: закрыта — не значит снята врачом
     what = {"current": "действующих", "resolved": "закрытых", "all": ""}[st]
     if not rows:
         return _none(f"{what} проблем в медкарте нет".strip())
     keep = ("title", "status", "domain", "onset_date", "first_seen", "last_updated", "resolved_date")
-    out = [{**{k: r.get(k) for k in keep}, "summary": r.get("plain_summary") or r.get("description")}
+    out = [{**{k: r.get(k) for k in keep}, "summary": r.get("plain_summary") or r.get("description"),
+            **({"notes": r.get("notes")} if r.get("domain") == "allergy" else {})}
            for r in rows]
     note = {"current": ", только действующие; закрытые — status=resolved", "resolved": ", закрытые", "all": ""}[st]
     return _envelope(f"медкарта (список проблем{note})", out)
@@ -302,9 +367,14 @@ def _tool_nutrition_frame(args: dict) -> str:
         return _envelope(f["reasons"][0], {"assessment": "not_assessed",
                          "kb_status": f["kb_status"], "reason": f["reasons"][0]})
     frame = {k: (sorted(v) if isinstance(v, (set, frozenset)) else v) for k, v in f.items()}
-    shadow = []
+    import nutrition_ground
+    shadow, withheld = [], 0
+    ground = nutrition_ground.for_tenant()
     for r in generated_food_rules.get_rules(status="shadow"):
         p = r.get("payload") or {}
+        if nutrition_ground.rule_contradictions(p, ground):
+            withheld += 1
+            continue
         shadow.append({"status": NOT_APPROVED,
                        "condition": (p.get("condition") or {}).get("label"),
                        "frame": p.get("frame"),
@@ -312,16 +382,35 @@ def _tool_nutrition_frame(args: dict) -> str:
                        "evidence": {k: (p.get("evidence") or {}).get(k) for k in ("source", "weight")},
                        "generated": r.get("created_at")})
     return _envelope("рамка питания (код по курируемым правилам) + неодобренные правила консилиума",
-                     {"frame": frame, "not_approved_rules": shadow})
+                     {"frame": frame, "not_approved_rules": shadow,
+                      "withheld_rules_contradicting_facts": withheld})
 
 
-_DISPATCH = {"health_brief": _tool_health_brief, "nutrition_frame": _tool_nutrition_frame,
+def _tool_constitution(args: dict) -> str:
+    import constitutions_db
+    domain = args.get("domain")
+    if domain not in CONSTITUTION_DOMAINS:
+        raise BadArgs("domain — один из: " + ", ".join(CONSTITUTION_DOMAINS))
+    rec = constitutions_db.get_constitution(domain)
+    if not rec or not (rec.get("body_md") or "").strip():
+        return _none(f"конституция «{domain}» не собрана")
+    return _envelope(f"конституция «{domain}», собрана {str(rec.get('generated_at') or 'дата неизвестна')[:10]}. "
+                     + CONSTITUTION_NOTE, rec["body_md"])
+
+
+_DISPATCH = {"constitution": _tool_constitution, "health_brief": _tool_health_brief, "nutrition_frame": _tool_nutrition_frame,
              "lab_tests": _tool_lab_tests, "lab_results": _tool_lab_results, "day_metrics": _tool_day_metrics,
              "problems": _tool_problems, "facts": _tool_facts, "lab_schedule": _tool_lab_schedule}
 
 
-def call(name: str, args: dict | None) -> tuple[str, bool]:
-    """→ (текст, is_error). Ошибка аргумента — ответ модели; любая другая — короткий отказ без трассы."""
+def call(name: str, args: dict | None, window: "str | None" = None) -> tuple[str, bool]:
+    """→ (текст, is_error). Ошибка аргумента — ответ модели; любая другая — короткий отказ без трассы.
+    window — из какого окна зовут (знает сервер входа, не модель); нужно только записи."""
+    if name == REMEMBER:
+        try:
+            return _remember(args or {}, window)
+        except BadArgs as e:
+            return f"неверный аргумент: {e}", True
     if name not in _DISPATCH:
         return "нет такого инструмента", True
     try:

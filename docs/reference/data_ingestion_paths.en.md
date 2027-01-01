@@ -1,4 +1,4 @@
-<!-- translation-of: docs/reference/data_ingestion_paths.md sha256:07f3f2b43360 -->
+<!-- translation-of: docs/reference/data_ingestion_paths.md sha256:e104c8c3faf3 -->
 **English** · [Русский](data_ingestion_paths.md)
 
 # Data ingestion — paths, trigger conditions, schedules
@@ -102,9 +102,10 @@ Oracle: `tests/unit/test_activity_temp.py`.
 | numeric range | `\d+\.\d+\s*[-–]\s*\d+\.\d+` |
 | source | clinic name from the tenant's `doc_patterns` |
 
-On a match, `classify()` returns `"lab"` → `lab_extractor.extract_labs()` →
-`data/pending_labs/` → a card in Telegram → after ✅, `health_db.import_from_pending()`
-inserts into `lab_results` with `ON CONFLICT DO UPDATE`.
+On a match, `classify()` returns `"lab"` → `lab_intake_watcher.force_lab()` →
+recognition → `lab_results_staging` → review → `lab_promote`, the only writer of
+`lab_results` (steps are in the [lab pipeline](../how-to/lab_pipeline.md)). The former path
+`lab_extractor` → `data/pending_labs/` → `import_from_pending()` was removed on 2027-01-01.
 
 Manual entry (`LAB_DATA` in `import_medical_docs.py`) remains a backup path
 for historical data without a digital original.

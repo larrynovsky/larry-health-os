@@ -1,6 +1,6 @@
 {
   "module": "i18n",
-  "public": ["lang_of", "t", "pick"],
+  "public": ["lang_of", "t", "pick", "keys_in"],
   "depends_on": [
     {
       "module": "profile_db",

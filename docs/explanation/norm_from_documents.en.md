@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/norm_from_documents.md sha256:ed43a2123e9d -->
+<!-- translation-of: docs/explanation/norm_from_documents.md sha256:f76894fdda05 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](norm_from_documents.md)
@@ -7,11 +7,13 @@
 
 ## What Changed
 
+- **The EFLM database is checked by a person or an agent, not by a program** (`document_freshness_is_pulled`, claim edit, owner decision 01.01.2027). The site closed access to programs, and the monthly check kept getting refused. Now the system reminds once a year, “time to check by hand”, and repeats every night until the check is recorded. Limit: the system cannot verify that the figures were really compared. (This item was written by hand.)
+
 - **New invariant: interpretation rules live in documents, not in code** (`interpretation_rule_is_document`, status: holding). This invariant was not previously recorded. It is now explicitly established: interpretation logic — for example, "treat a marker rise as a signal only after confirmation by the next draw" — must come from a source document. A rule baked into code would survive a change in clinical guidance without anyone noticing.
 
 - **New invariant: the verdict that a norm is absent has exactly one storage location** (`norm_verdict_single_home`, status: holding). This invariant was not previously recorded. It is now established: if a norm for an analyte does not yet exist or has been deferred, that state is stored in one strictly defined place. Two locations would produce silent divergence and the risk of forgotten analytes.
 
-**Updated:** 2026-09-27
+**Updated:** 2027-01-01
 
 
 ## Why It Exists

@@ -98,6 +98,11 @@ def profile(request: Request):
         rows = [r for r in rows if r["key"] != "medical.treatment_status"]
         rows.append({"key": "medical.treatment_status", "value_text": _st, "value_json": None,
                      "category": "medical", "updated_at": "", "updated_by": "medkarta"})
+    import problems_db
+    if _al := problems_db.allergies_text():
+        rows = [r for r in rows if r["key"] != "medical.allergies"]
+        rows.append({"key": "medical.allergies", "value_text": _al, "value_json": None,
+                     "category": "medical", "updated_at": "", "updated_by": "medkarta"})
     lang = i18n.lang_of()
     by_category: dict[str, list] = {}
     for r in rows:

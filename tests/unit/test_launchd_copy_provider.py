@@ -41,8 +41,10 @@ def test_copies_exist():
 @pytest.mark.parametrize("path", COPIES, ids=lambda p: p.name)
 def test_copy_with_env_carries_migrated_provider(path):
     """Разбор — в теле теста: битая копия краснеет адресно, а не роняет сбор модуля."""
-    env = plistlib.loads(path.read_bytes()).get("EnvironmentVariables")
-    if env is None:
-        pytest.skip("копия без окружения (colima) — миграция её не касалась")
+    plist = plistlib.loads(path.read_bytes())
+    env = plist.get("EnvironmentVariables")
+    if env is None or not any("health_scripts" in a for a in plist.get("ProgramArguments", [])):
+        # colima с 22.12 несёт своё окружение (том дисков), но кода health не исполняет
+        pytest.skip("нет окружения либо джоб не исполняет код health — миграция поставщика не касалась")
     assert env.get("HEALTH_LLM_PROVIDER") == MIGRATED_PROVIDER, (
         f"{path.name}: HEALTH_LLM_PROVIDER должен быть {MIGRATED_PROVIDER!r}, как в живых плистах после 09.11")

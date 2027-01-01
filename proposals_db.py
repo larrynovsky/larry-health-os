@@ -343,7 +343,7 @@ def expire_aged_proposals(days: int = 60) -> int:
         # не «устарело»; created_at — для строк до миграции.
         rows = conn.execute(
             "SELECT id, source, julianday('now') - julianday(COALESCE(last_proposed_at, created_at)) AS age "
-            "FROM problem_list_proposals WHERE status='pending'"
+            "FROM problem_list_proposals WHERE status='pending' AND source != 'allergy_stated'"  # молчание ≠ снята
         ).fetchall()
         expired = 0
         for r in rows:

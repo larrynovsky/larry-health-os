@@ -37,6 +37,8 @@ def save_task(source: str, type_: str, content: str,
 
     guard_verdicts — отдельные теневые оценки пар, не адресация вопроса.
     Записываются в task_guard_journal в транзакции задачи; сбой журнала не теряет задачу.
+    None — вызывающий сторожа не звал: сверку без модели делает audit_task_pairs. Пустой список —
+    звал, пар нет (или сторож выключен либо упал, об этом он сказал сам).
 
     Совет сдать анализ получает дату последней сдачи (gp_context.annotate_lab_recency, 27.09):
     человек читает задачу, а не отчёт, и дата нужна ему здесь.
@@ -87,29 +89,84 @@ def save_task(source: str, type_: str, content: str,
             f"INSERT INTO tasks ({', '.join(поля)}) "
             f"VALUES ({', '.join('?' * len(поля))})", значения)
         task_id = cur.lastrowid
-        # Optional shadow audit must not prevent the task INSERT. A savepoint
-        # keeps successful audit rows atomic with the task and rolls back partial audits.
-        if guard_verdicts:
-            import sqlite3
-            conn.execute("SAVEPOINT task_guard_audit")
-            try:
-                conn.executemany(
-                    "INSERT INTO task_guard_journal "
-                    "(new_task_id, open_task_id, evaluated_at, verdict, confidence, judge, reason) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    [(task_id, v["open_task_id"], v["evaluated_at"], v["verdict"],
-                      v["confidence"], v["judge"], v["reason"]) for v in guard_verdicts])
-            except sqlite3.Error:
-                conn.execute("ROLLBACK TO task_guard_audit")
-                log.warning("task_guard: audit storage failed; task retained")
-                try:
-                    import notify
-                    notify.fault("task_guard: audit storage failed; task retained", person_key=None)
-                except Exception:  # optional reporting cannot lose the task
-                    log.warning("task_guard: audit fault reporting unavailable")
-            finally:
-                conn.execute("RELEASE task_guard_audit")
+        if guard_verdicts is None:
+            audit_task_pairs(conn, task_id)
+        elif guard_verdicts:
+            _write_guard_audit(conn, lambda: _guard_rows(conn, task_id, guard_verdicts))
         return task_id
+
+
+def _guard_rows(conn, task_id: int, verdicts: list[dict]) -> None:
+    conn.executemany(
+        "INSERT INTO task_guard_journal "
+        "(new_task_id, open_task_id, evaluated_at, verdict, confidence, judge, reason) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(task_id, v["open_task_id"], v["evaluated_at"], v["verdict"],
+          v["confidence"], v["judge"], v["reason"]) for v in verdicts])
+
+
+def _write_guard_audit(conn, write) -> None:
+    """Optional shadow audit must not prevent the task INSERT. A savepoint keeps successful
+    audit rows atomic with the task and rolls back partial audits."""
+    import sqlite3
+    conn.execute("SAVEPOINT task_guard_audit")
+    try:
+        write()
+    except sqlite3.Error:
+        conn.execute("ROLLBACK TO task_guard_audit")
+        log.warning("task_guard: audit storage failed; task retained")
+        try:
+            import notify
+            notify.fault("task_guard: audit storage failed; task retained", person_key=None)
+        except Exception:  # optional reporting cannot lose the task
+            log.warning("task_guard: audit fault reporting unavailable")
+    finally:
+        conn.execute("RELEASE task_guard_audit")
+
+
+def audit_task_pairs(conn, task_id: int) -> None:
+    """Сверка новой задачи с открытыми БЕЗ модели и сети, в транзакции вставки: для писателей, которые
+    не зовут task_guard.audit_new_task (31.12: четыре источника жили без журнала). Правило то же —
+    lab_task_pairs; пара без находки пишется unjudged/det_only: не судили, а не «проверено, новая».
+    Режим tasks.guard_mode=off отключает и её. Соединение и транзакция — вызывающего."""
+    import config_db
+    from _time_inject import get_now
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_guard_journal'").fetchone():
+        log.warning("task_guard: журнала нет, миграция _migrate_tasks не прошла")
+        return
+
+    def write():
+        if config_db.get_config("tasks.guard_mode", "shadow", conn=conn) == "off":
+            return
+        cur = conn.execute("SELECT id, type, status, content, deadline FROM tasks "
+                           "WHERE status='open' OR id=?", (task_id,))
+        cols = [c[0] for c in cur.description]
+        rows = {r[0]: dict(zip(cols, r)) for r in cur.fetchall()}
+        new, at = rows.pop(task_id), get_now().isoformat()
+        out = []
+        for other in rows.values():
+            found = lab_task_pairs([new, other])
+            verdict = ("contradicts" if found[0]["kind"] == "contradiction" else "duplicate") if found else "unjudged"
+            out.append({"open_task_id": other["id"], "evaluated_at": at, "verdict": verdict,
+                        "confidence": 1.0 if found else None, "judge": "det",
+                        "reason": "shared_analyte_deadline" if found else "det_only"})
+        _guard_rows(conn, task_id, out)
+    _write_guard_audit(conn, write)
+
+
+def _request_text(content: str) -> str:
+    """Просьба без хвоста «Источник/Почему» кураторов и без давности сдачи: аналит, названный в причине,
+    сдавать не просят. 31.12: инсулин в пояснении к статье дал ложное противоречие двух задач.
+    Формат хвоста — один дом, ключи i18n *.task.content."""
+    import i18n
+    from gp_context import strip_lab_recency   # один дом формата хвоста (ключ i18n gp.task.lab_recency)
+    body = strip_lab_recency(content)
+    for lang in i18n.LANGS:                    # задача могла родиться при другой локали тенанта
+        for key in ("literature.task.content", "survivorship.task.content"):
+            tail = i18n.t(key, lang=lang, summary="\x00", title="\x01", year="\x01", pmid="\x01",
+                          reason="\x01").split("\x00")[1].split("\x01")[0]
+            body = body.split(tail)[0]
+    return body
 
 
 def resolve_task(task_id: int, resolved_text: str = None,
@@ -136,18 +193,16 @@ def lab_task_pairs(tasks: list[dict]) -> list[dict]:
     one {task_ids: [int, int], analyte: str, kind: duplicate|contradiction} per
     pair/analyte, ordered by ids then analyte. One missing deadline differs
     from a specified deadline. Callers validate the task snapshot at entry.
-    Recency annotations are presentation history, not requests (gp_context.strip_lab_recency).
+    Recency annotations and curators' source/reason tails are not requests (_request_text).
     """
     from itertools import combinations
     from lab_canon import analytes_mentioned
-    from gp_context import strip_lab_recency   # один дом формата хвоста (ключ i18n gp.task.lab_recency)
 
     indexed = []
     for task in sorted(tasks, key=lambda task: task["id"]):
         if task["type"] != "lab_test" or task["status"] not in {"open", "snoozed"}:
             continue
-        content = strip_lab_recency(task["content"])
-        indexed.append((task, analytes_mentioned(content)))
+        indexed.append((task, analytes_mentioned(_request_text(task["content"]))))
     findings = []
     for (left, left_names), (right, right_names) in combinations(indexed, 2):
         for analyte in sorted(left_names & right_names):
@@ -238,15 +293,13 @@ def get_open_questions() -> list:
     return [dict(r) for r in rows]
 
 
-def get_tasks_known_to_person(dismissed_window_days: int) -> list:
-    """Задачи, которые человек уже держит в голове: открытые, отложенные и СНЯТЫЕ им
-    за последние `dismissed_window_days` дней. Против этого множества судья дублей
-    сверяет новую задачу из отчёта врача (нить task-dedup, 02.10).
+def get_tasks_known_to_person(dismissed_window_days: int | None = None) -> list:
+    """Задачи, которые человек уже держит в голове: открытые, отложенные и — если окно
+    названо — СНЯТЫЕ им за последние `dismissed_window_days` дней (нить task-dedup, 02.10).
 
-    Почему снятые. Сверка в `save_task` смотрит только на открытые, и снятая сегодня
-    задача рождалась заново на следующем обзоре: у партнёра 51 задача, 47 из них от
-    еженедельного обзора, повторяли друг друга в 2–4 формулировках с июля. Снятие —
-    решение человека, и писатель, который его не прочитал, это решение отменяет.
+    Снятые — сведение для модели, которая пишет человеку (оценка гипотез, сообщение
+    конституций). Судья повторов их не получает с 01.01.2027: снятое «чисткой дублей»
+    глушило просьбу врача, когда открытой задачи уже не было (task_agent.HELD_STATUSES).
 
     Выполненные (`completed`) сюда не входят сознательно: сданный анализ и новая
     просьба врача о нём — новый цикл, а не повтор."""
@@ -398,6 +451,7 @@ def guard_coverage(*, conn, start: str, end: str) -> dict:
     explicit offsets are honored. tasks.created_at and query bounds are UTC.
     writer coverage uses tasks.created_at and new_task_id (not open_task_id).
     Sources are reported only when NONE of their new tasks has any journal row.
+    status='duplicate' rows are traces of a task NOT created (record_duplicate_skip): excluded.
     First tasks with no open peers can legitimately appear here: review, not proof
     of a bypass. No task content/reason is read or returned. Storage errors propagate.
     """
@@ -420,7 +474,7 @@ def guard_coverage(*, conn, start: str, end: str) -> dict:
     sources = conn.execute("""
         SELECT t.source, count(*) AS n,
                sum(EXISTS(SELECT 1 FROM task_guard_journal j WHERE j.new_task_id=t.id)) AS audited
-        FROM tasks t WHERE julianday(t.created_at) BETWEEN julianday(?) AND julianday(?)
+        FROM tasks t WHERE t.status <> 'duplicate' AND julianday(t.created_at) BETWEEN julianday(?) AND julianday(?)
         GROUP BY t.source ORDER BY t.source
     """, (start, end)).fetchall()
     return {"pairs": total, "model_pairs": model_pairs, "unjudged": unjudged,

@@ -239,9 +239,16 @@ def test_task_threshold_is_tenant_setting_and_migration_preserves_it(conn):
 @pytest.mark.parametrize('reason', ['not_configured', 'empty_key'])
 def test_task_all_unconfigured_is_loud(conn, reason):
     _journal(conn, reason)
+    _journal(conn, 'det_only', judge='det')      # сверка без модели не прячет ненастроенную модель
     out = _night(_sensors(conn))
     assert any('все пары без настройки' in label for label, _ in out['warnings'])
     assert not any('модельные пары' in label for label, _ in out['warnings'])
+
+
+def test_trace_of_a_task_not_created_is_not_a_writer_without_journal(conn):
+    _task(conn, 'skipped_duplicate')
+    conn.execute("UPDATE tasks SET status='duplicate' WHERE source='skipped_duplicate'")
+    assert not any('источники' in label for label, _ in _night(_sensors(conn))['warnings'])
 
 
 def test_empty_tenant_is_quiet_and_not_another_tenant(conn):

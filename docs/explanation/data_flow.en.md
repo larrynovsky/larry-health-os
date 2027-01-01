@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/data_flow.md sha256:0c9688b5a807 -->
+<!-- translation-of: docs/explanation/data_flow.md sha256:7b4fa9e75794 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](data_flow.md)
@@ -131,7 +131,7 @@ fswatch ~/iCloud/health/ (рекурсивно)
 - JPEG/PNG files in health/ are **not processed** by the watcher — only PDF
 
 **Import results:**
-- Lab results: JSON in `data/biochemical/` → `import_all_biochemical()` → `lab_results`
+- Lab results: document → recognition → `lab_results_staging` → review → `lab_promote` → `lab_results`
 - Clinical documents: `consultations` (date, specialist_type, key_findings, source_file)
 - Biopsies, pathology, endoscopy: `consultations` with the corresponding specialist_type
 

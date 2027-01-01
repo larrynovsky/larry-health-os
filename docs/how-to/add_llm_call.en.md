@@ -36,6 +36,9 @@
    no exception, call `api_spend_log.run_failed("reason")`.
 6. If the call is scheduled and its input may stay the same, do not ask the same thing again: remember
    the answer by the request fingerprint (examples: `memory_consolidation._answered`, `night_investigator._ask`).
+   If the request holds a list, remember the answer per item, not per batch: one new item shifts the
+   batches and the request looks different. Wrap the call in `with api_spend_log.items([item fingerprints]):`,
+   and `api_waste` will see a batch whose every item was already answered.
 
 Repeats, cut answers and failed runs are counted once a week by `api_waste`: the line arrives in the
 Monday digest, and `python3.11 api_waste.py` shows it by task. If the same question is asked on

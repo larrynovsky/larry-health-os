@@ -3,7 +3,8 @@
 
 Зачем CLI, а не кнопка в Telegram (решение владельца 2026-07-26): вердикт выносится глядя на
 числа, а не с телефона одним пальцем. Пара, впервые вошедшая в pass-set, — это ещё не
-находка; решение «пускать в веру или нет» принимает человек, пока нет онлайн-контроллера §5.
+находка. Судит Claude по данным (решение владельца 2026-10-19), пока нет онлайн-контроллера §5;
+`--by` пишет, кто судил, `--verdict reopen` отменяет вердикт — прежняя причина остаётся в записи.
 
 Без обоснования вердикт не принимается: причина — то единственное, что прочитает будущий
 читатель, когда спросит «почему эта связь в конституции».
@@ -11,7 +12,7 @@
     python3.11 scripts/adjudicate_quarantine.py                       # что висит
     python3.11 scripts/adjudicate_quarantine.py --all                 # вся история
     python3.11 scripts/adjudicate_quarantine.py --pair "sleep_total×hrv" \
-        --verdict admit --reason "держится 4 прогона, эпохи не менялись"
+        --verdict admit --by claude --reason "держится 4 прогона, эпохи не менялись"
 """
 import argparse
 import sqlite3
@@ -72,7 +73,9 @@ def _print(rows, title):
 def main() -> int:
     ap = argparse.ArgumentParser(description="Вердикт по карантину мерцающих пар")
     ap.add_argument("--pair", help="пара в формате «a×b» или «pred→tgt+Nд»")
-    ap.add_argument("--verdict", choices=sorted(_VERDICTS), help="admit = пустить в веру")
+    ap.add_argument("--verdict", choices=sorted([*_VERDICTS, "reopen"]),
+                    help="admit = пустить в веру; reopen = отменить прежний вердикт")
+    ap.add_argument("--by", choices=("claude", "human"), help="кто судил (обязательно с --verdict)")
     ap.add_argument("--reason", help="обоснование (обязательно; его прочитает будущий читатель)")
     ap.add_argument("--all", action="store_true", help="показать всю историю, не только pending")
     ap.add_argument("--epoch", help="эпоха метода (по умолчанию текущая); менять только зная зачем")
@@ -98,12 +101,18 @@ def main() -> int:
             print(f"\nТекущая эпоха метода: {epoch}")
             return EXIT_OK
 
-        if not a.verdict or not a.reason:
-            print("⛔ нужны --verdict и --reason: вердикт без обоснования не принимается")
+        if not a.verdict or not a.reason or not a.by:
+            print("⛔ нужны --verdict, --by и --reason: вердикт без автора и обоснования не принимается")
             return EXIT_USAGE
+        if a.verdict == "reopen":
+            n = _with_retry(lambda: quarantine_db.reopen_quarantine(
+                a.pair, a.reason, a.by, method_epoch=epoch), "отмена вердикта")
+            print(f"↩️ {a.pair}: снова ждёт вердикта" if n else
+                  f"⛔ вынесенного вердикта по «{a.pair}» в эпохе {epoch} нет")
+            return EXIT_OK if n else EXIT_NOT_FOUND
 
         n = _with_retry(lambda: quarantine_db.resolve_quarantine(
-            a.pair, _VERDICTS[a.verdict], a.reason, method_epoch=epoch), "вердикт")
+            a.pair, _VERDICTS[a.verdict], a.reason, resolved_by=a.by, method_epoch=epoch), "вердикт")
         if not n:
             print(f"⛔ пара «{a.pair}» не найдена среди pending эпохи {epoch}. "
                   f"Проверь список без аргументов (он печатает эпоху каждой строки).")

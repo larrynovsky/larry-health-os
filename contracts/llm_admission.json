@@ -18,7 +18,12 @@
     "run_provider_admission",
     "run_suite",
     "set_admission_budget",
-    "table_drift"
+    "table_drift",
+    "record_thinking",
+    "role_suites",
+    "stale_members",
+    "suite_modes",
+    "unadmitted_functions"
   ],
   "depends_on": [
     {

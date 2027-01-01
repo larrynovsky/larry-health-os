@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/mcp_gateway.md sha256:f81dbea42d0f -->
+<!-- translation-of: docs/explanation/mcp_gateway.md sha256:b364372c238d -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](mcp_gateway.md)
@@ -7,9 +7,11 @@
 
 ## What Changed
 
+- **One login code, one login, even for simultaneous requests.** If two requests present the same code or the same refresh token at once, only one of them gets access.
+- **Constitutions are visible to the bot and the cloud.** One `constitution` tool per domain: the build date and the note "a model's narrative, not verified by outcome", with names redacted.
 - **The subsystem intent has been clarified.** The goal statement has been reworked; the exact direction of the shift has not been machine-recorded, so no direction of change is introduced here.
 
-**Updated:** 2026-10-07
+**Updated:** 2027-01-01
 
 
 ## Why It Exists
@@ -34,7 +36,7 @@ The idea is simple: Health OS is one memory. Claude and ChatGPT are not separate
 
 **Dietary rules with a label.** The system can output medical dietary rules from a curated knowledge base. If council rules have not yet been approved by the owner, they are still returned — but with an explicit label "not approved by owner". That is more honest than hiding them and letting the assistant invent something of its own.
 
-**Read-only.** At this point, assistants only read. They write nothing, change nothing, delete nothing. Writing is a separate step that will require explicit consent from the owner.
+**Writing goes through one door and needs your “yes.”** An assistant can pass on what you yourself said about your health through a single tool, `remember`. What happens next is decided not by the assistant but by the same parser that reads your chat with the bot. Momentary things (“I have a headache today”) are recorded at once, marked “from Claude” or “from ChatGPT,” and expire on their own. Lasting things — a diagnosis, a medication, a restriction, a standing rule — arrive as a card in the bot and enter memory only after your “yes.” The assistant cannot change or delete anything, and it does not create questions or advice as tasks. Until writing is enabled on an installation (`cloud_memory`), the tool is not in the list.
 
 **Personal data does not leave the system.** Name, date of birth, and identifiers are filtered out before the response leaves the system.
 
@@ -45,6 +47,8 @@ The idea is simple: Health OS is one memory. Claude and ChatGPT are not separate
 **Data goes to Anthropic and OpenAI.** When an assistant receives the system's response, that response ends up with them. What they do with it next — whether they store it or use it for training — is governed by your account settings with them, not by us. We do not control what a third-party model does with what it has received.
 
 **The personal-data filter catches what we have listed.** The personal-word dictionary removes the name, date of birth, and known identifiers. It does not catch everything that could theoretically identify a person. This is a boundary, not a guarantee of anonymity.
+
+**The system does not know whether these are your words.** The assistant retells the conversation, and there is nothing to check the retelling against. So only what will expire is recorded by itself, marked “unconfirmed,” and no more than a daily ceiling.
 
 **The assistant will repeat data skew as fact.** If a lab reference range is recorded on a different scale than the value itself, the assistant will not notice the discrepancy — it will reproduce what it received.
 

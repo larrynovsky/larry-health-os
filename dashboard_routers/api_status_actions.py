@@ -195,6 +195,10 @@ async def api_hypothesis_action(hyp_id: int, action: str):
                     ("dashboard_confirm", get_today().isoformat(), "followup",
                      test_text, "medium", "open"),
                 )
+                import health_db
+                import tasks_db
+                with health_db.get_conn() as conn:      # _w мимо save_task: сверку зовём сами
+                    tasks_db.audit_task_pairs(conn, task_id)
                 _log_edit("tasks", task_id, "create_from_hypothesis_confirm",
                           field="content", old_value=None, new_value=test_text)
 

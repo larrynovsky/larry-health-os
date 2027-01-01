@@ -90,3 +90,31 @@ def test_route_pending_on_disagree():
 
 def test_route_pending_on_single():
     assert B._route({"status": "green", "count": 0}, {"disagreements": 0, "singles": 2}) == "pending"
+
+
+# ── Два столбца дат в одном бланке (нить borrow-botkin, 2027-01-01; значения выдуманы) ──
+def _td(name, value, printed, iso=None):
+    return {**_t(name, value), "date_printed": printed, "date": iso}
+
+
+def test_same_test_two_dates_stays_two_rows():
+    """Бланк с колонкой «прошлый результат»: до правки второе значение съедало первое."""
+    p1 = [_td("HGB", 111, "03.02.2099"), _td("HGB", 122, "05.06.2099")]
+    p2 = [_td("HGB", 122, "5.6.99"), _td("HGB", 111, None, "2099-02-03")]
+    out = R._reconcile(p1, p2)
+    assert sorted(t["value"] for t in out) == [111, 122]
+    assert all(t["value_agreement"] == "agree" for t in out)
+
+
+def test_one_date_read_differently_by_passes_is_still_one_row():
+    """Разделяет только то, что ОДИН проход увидел две даты. Расхождение проходов в дате —
+    спор о чтении одной строки: размножать её нельзя."""
+    out = R._reconcile([_td("HGB", 111, "03.02.2099")], [_td("HGB", 111, "08.02.2099")])
+    assert len(out) == 1
+
+
+def test_undated_duplicate_follows_its_value_not_a_foreign_date():
+    """Строка без даты рядом с датированными встаёт к той, чьё значение совпало."""
+    p1 = [_td("HGB", 111, "03.02.2099"), _td("HGB", 122, "05.06.2099")]
+    out = R._reconcile(p1, [_td("HGB", 111, "03.02.2099"), _td("HGB", 122, None)])
+    assert len(out) == 2 and {t["value_agreement"] for t in out} == {"agree"}

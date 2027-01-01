@@ -69,6 +69,13 @@ def test_morning_report_account_refusal_tells_key_problem(monkeypatch, tg, fault
     assert fault_journal.read_text().strip(), "сбой обязан остаться в журнале"
 
 
+def test_morning_report_403_tells_key_problem(monkeypatch, tg, fault_journal):
+    """report:f438e4 (v0.2.6): отказ 403 — строка про ключ, что бы ни стояло в тексте."""
+    req = httpx.Request("POST", "https://api.example/v1/messages")
+    exc = anthropic.PermissionDeniedError("synthetic", response=httpx.Response(403, request=req), body=None)
+    assert _morning(monkeypatch, tg, exc) == [i18n.t("person.llm.key_problem", provider="Anthropic")]
+
+
 def test_morning_report_other_bad_request_keeps_failure_line(monkeypatch, tg, fault_journal):
     sent = _morning(monkeypatch, tg, _bad_request("thinking: type 'enabled' is not supported"))
     assert len(sent) == 1

@@ -1,0 +1,66 @@
+{
+  "module": "nutrition_ground",
+  "public": [
+    "gather_ground",
+    "for_tenant",
+    "input_key",
+    "prompt_block",
+    "contradictions",
+    "rule_contradictions"
+  ],
+  "depends_on": [
+    {
+      "module": "memory_facts_db",
+      "uses": [
+        "get_facts"
+      ],
+      "why": "невыполнимое и запреты «не предлагай мне»",
+      "legacy": "контракта у memory_facts_db нет; используется только get_facts"
+    },
+    {
+      "module": "config_db",
+      "uses": [
+        "get_config"
+      ],
+      "why": "что недоступно человеку — данные его установки",
+      "legacy": "контракта у config_db нет; используется только get_config"
+    },
+    {
+      "module": "food_profile",
+      "uses": [
+        "medical_frame"
+      ],
+      "why": "коды ограничений и микроэлементы рамки",
+      "legacy": "контракта у food_profile нет; используется только medical_frame"
+    },
+    {
+      "module": "health_db",
+      "uses": [
+        "get_conn"
+      ],
+      "why": "соединение тенанта, если его не передали"
+    },
+    {
+      "module": "lab_canon",
+      "uses": [
+        "analytes_mentioned"
+      ],
+      "why": "какой аналит назван в предложении",
+      "legacy": "контракта у lab_canon нет; используется только analytes_mentioned"
+    }
+  ],
+  "disposability": {
+    "verdict": "disposable",
+    "items": {
+      "D1": "Один домен: факты из базы для авторов конституций и правил о еде и сверка с ними текста. Кто пишет текст и что делать с противоречием, решают вызывающие.",
+      "D2": "Собрать опору (gather_ground, for_tenant), дать её автору (prompt_block), отпечатку (input_key), судить текст (contradictions, rule_contradictions).",
+      "D3": "Читает lab_results, daily_metrics, medications, problem_list, patient_profile, periods своим SQL; память, рамку и имена аналитов — через соседей. Не пишет ничего.",
+      "D4": "~361 строк; клинический словарь вынесен в methodology/nutrition_ground.yaml.",
+      "D5": "tests/unit/test_nutrition_ground.py; мутации plans/mutate_nutrition_ground_2027-01-01.py.",
+      "D6": "Инварианты constitutions.nutrition_ground_guards_text и generated_food_rules.rule_agrees_with_ground."
+    },
+    "rationale": "Переписывается по контракту: вход — база и текст, выход — список противоречий или блок промпта.",
+    "date": "2027-01-01",
+    "oracle": "tests/unit/test_nutrition_ground.py; полнота словаря — чтение пересобранного текста человеком или моделью"
+  }
+}

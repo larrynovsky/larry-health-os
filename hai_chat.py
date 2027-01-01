@@ -47,6 +47,7 @@ def build_chat_payload(user_message: str, include_data: bool = True) -> tuple[st
 
     if include_data:
         ctx          = build_smart_context(user_message, target=None)
+        ctx         += (chr(10) * 2 + cloud) if (cloud := hai_core.other_windows()) else ""
         full_message = ctx + chr(10) + chr(10) + "---" + chr(10) + "Сообщение пациента: " + user_message
     else:
         full_message = user_message
@@ -202,6 +203,9 @@ ARBITER_PROMPT = """
   "profile_updates": {{
     "ключ": "значение"
   }},
+  "card_words": {{
+    "тот же ключ из profile_updates": "тот же факт одним полным предложением"
+  }},
   "observations": [
     "наблюдение о здоровье/самочувствии в виде факта"
   ],
@@ -244,6 +248,9 @@ ARBITER_PROMPT = """
     "я не пью алкоголь"              → profile_updates: {{"alcohol_consumption": "none"}}
     "не курю никогда"                → profile_updates: {{"smoking_status": "none"}}
     "пью кофе только утром"          → profile_updates: {{"caffeine_pattern": "1 cup morning only"}}
+- card_words: для КАЖДОГО ключа profile_updates — тот же факт предложением на языке пользователя,
+  понятным без разговора: без имён полей, без «none/yes/left», все числа те же. Слова "ты" и рода избегай.
+    {{"pets": "none"}} → card_words: {{"pets": "Домашних животных нет"}}
 - taking: ТОЛЬКО то, что пользователь САМ сказал, что принимает сейчас (лекарство или добавка).
   Совет ассистента «попробуй X» — это assistant_recommendations, НЕ taking. Каждое вещество —
   отдельный элемент. Лекарства и добавки в profile_updates НЕ пиши — их дом taking.
@@ -326,8 +333,36 @@ def _provenance(value: str, user_message: str, unverified: bool = False) -> str:
     return "conversation" if _grounded_in_user(value, user_message) else "arbiter_unverified"
 
 
+def _long_needs_yes(origin: str) -> bool:
+    """Включён ли порог «долгое — после да». Для облачных окон всегда; для бота — по настройке
+    установки: где разговор даёт десятки долгих записей в день, карточки станут шумом."""
+    import config_db
+    return origin != "bot" or bool(config_db.get_config("memory_long_needs_yes", 0))
+
+
+def _hold_long(artifacts: dict, user_message: str, unverified: bool, origin: str) -> tuple[dict, dict]:
+    """Вынуть долгое из разобранного и отдать на «да». → (что писать сразу, что стало с долгим).
+    Стоит ДО всех писателей арбитра: их три (memory, профиль, memory_facts), и порог у каждого
+    разъехался бы. Долгое ли — решает код (memory_facts_db.needs_yes), не модель."""
+    import memory_consolidation as _mc
+    import memory_facts_db as _mf
+    long_ = [("fact", k, str(v)) for k, v in (artifacts.get("profile_updates") or {}).items()]
+    obs = artifacts.get("observations") or []
+    long_ += [("state", None, o) for o in obs if _mf.needs_yes("state", o)]
+    words = artifacts.get("card_words")
+    words = words if isinstance(words, dict) else {}
+    fate: dict = {}
+    for cls, key, value in long_:
+        said = _provenance(f"{key or ''} {value}", user_message, unverified) == "conversation"
+        fate.setdefault(_mc.propose_add(cls, value, key=key, origin=origin, grounded=said,
+                                       card_text=_mc.card_words(value, words.get(key), user_message, bool(key))), []).append(
+            f"{key}: {value}" if key else value)
+    rest = {**artifacts, "profile_updates": {}, "observations": [o for o in obs if not _mf.needs_yes("state", o)]}
+    return rest, fate
+
+
 def _mirror_to_facts(artifacts: dict, user_message: str = "",
-                     unverified: bool = False) -> None:
+                     unverified: bool = False, origin: str = "bot") -> None:
     """Dual-write извлечённого в типизированную memory_facts (Фаза 2 переход,
     2026-07-04). ИЗОЛИРОВАНО от основной записи в memory (та уже прошла выше) —
     вызывается под try/except, сбой зеркала не рушит primary. Keyed-факты
@@ -342,7 +377,7 @@ def _mirror_to_facts(artifacts: dict, user_message: str = "",
     for obs in (artifacts.get("observations") or []):
         # E: наблюдение с уликами события/числа, которых нет в словах юзера → помечаем
         # источник arbiter_unverified (не conversation) — B демотит, датчик считает.
-        _mf.save_fact("state", obs, confidence=0.85,
+        _mf.save_fact("state", obs, confidence=0.85, origin=origin,
                       source=_provenance(obs, user_message, unverified))
     for q in (artifacts.get("open_questions") or []):
         _mf.save_fact("question", q, confidence=0.8,
@@ -410,7 +445,7 @@ def extract_artifacts(user_message: str, assistant_reply: str = "", *, reported:
 
     response = client.messages.create(task="hai_chat.run_arbiter",
         model=hai_core.get_model("haiku"),
-        max_tokens=1024,
+        max_tokens=1536,
         system=ARBITER_SYSTEM,
         messages=[{"role": "user", "content": prompt}]
     )
@@ -427,8 +462,22 @@ def extract_artifacts(user_message: str, assistant_reply: str = "", *, reported:
     return {} if artifacts.get("nothing_to_extract") is True else artifacts
 
 
+def remember_from_cloud(text: str, origin: str) -> dict:
+    """Запись из облачного окна (Claude, ChatGPT): тот же арбитр, что у бота. Разовое пишется само
+    с пометкой окна и как неподтверждённое, долгое ждёт «да» карточкой в боте, вопросы, опыты и
+    советы облака отбрасываются — задач они не заводят. Не разобрано → исключение, не записано ничего."""
+    import config_db
+    if origin not in hai_core.WINDOWS:
+        raise ValueError("неизвестное окно")
+    if hai_core.notes_last_day(origin) >= int(config_db.get_config("cloud_notes_per_day", 30)):
+        return {"limit": True}
+    saved = run_arbiter(text, "", origin=origin)
+    save_message("user", text, origin=origin)
+    return saved
+
+
 def run_arbiter(user_message: str, assistant_reply: str,
-                unverified: bool = False) -> dict:
+                unverified: bool = False, origin: str = "bot") -> dict:
     """
     Анализирует пару user↔assistant и сохраняет артефакты.
     Возвращает словарь с тем что было извлечено.
@@ -438,16 +487,21 @@ def run_arbiter(user_message: str, assistant_reply: str,
     (2) profile_context НЕ обновляется вовсе. Профиль — поверхность подтверждённого;
     число, которое модель прочитала с фотографии, туда не попадает, пока его не
     подтвердит канон (lab_results через ревью человеком).
+
+    origin — окно. Долгое ждёт «да» (`_hold_long`); из облака, кроме того, не берём вопросы,
+    опыты и советы, а ошибка разбора поднимается: вызвавшему надо сказать «не записано».
     """
     import json as _json
 
     # Heartbeat: отмечаем КАЖДЫЙ вызов арбитра (бампает system_config.updated_at).
     # Датчик check_arbiter_liveness сравнивает его с временем последнего user-сообщения
     # → ловит «экстрактор тихо умер» (бот отвечает, но перестал что-либо запоминать).
+    # Облако пульс не трогает: им же pending_chat отсекает ещё не разобранные реплики боту.
     try:
         import config_db as _cfg
-        _cfg.upsert_config("_arbiter_last_run", value_text="ok",
-                           category="_heartbeat", source="arbiter")
+        if origin == "bot":
+            _cfg.upsert_config("_arbiter_last_run", value_text="ok",
+                               category="_heartbeat", source="arbiter")
     except Exception as _e:
         log.warning(f"Арбитр: heartbeat не записан: {_e}", exc_info=True)
 
@@ -455,11 +509,19 @@ def run_arbiter(user_message: str, assistant_reply: str,
         artifacts = extract_artifacts(user_message, assistant_reply)
     except Exception as e:
         log.warning("Арбитр: ошибка извлечения (%s)", type(e).__name__)
+        if origin != "bot":
+            raise
         return {}
     if not artifacts:
         return {}
 
     saved = {}
+    if _long_needs_yes(origin):
+        artifacts, saved = _hold_long(artifacts, user_message, unverified, origin)
+    words_of_model = unverified      # taking судим по словам: у него своя карточка «да»
+    if origin != "bot":
+        artifacts = {k: artifacts.get(k) for k in ("observations", "taking")}
+        unverified = True            # пересказ облачной модели — не слова человека боту
 
     for key, value in (artifacts.get("profile_updates") or {}).items():
         db.save_memory("profile_update", str(value), key=key, confidence=0.9,
@@ -497,7 +559,7 @@ def run_arbiter(user_message: str, assistant_reply: str,
         _txt = " ".join(v for v in med.values() if v)
         # Граница доверия: в таблицу лечения — только заземлённое в словах человека и
         # только как предложение (proposed): канон делает карточка medrev_ и «да» владельца.
-        if _provenance(_txt, user_message, unverified) != "conversation":
+        if _provenance(_txt, user_message, words_of_model) != "conversation":
             log.info(f"Арбитр: taking «{med['name']}» не заземлён в словах — пропущен")
             continue
         try:
@@ -524,7 +586,7 @@ def run_arbiter(user_message: str, assistant_reply: str,
     # Dual-write в memory_facts (Фаза 2 переход). Изолировано: сбой зеркала НЕ рушит
     # primary-запись в memory (она выше), датчик — громкий лог с трассировкой.
     try:
-        _mirror_to_facts(artifacts, user_message, unverified)
+        _mirror_to_facts(artifacts, user_message, unverified, origin)
     except Exception as _e:
         log.warning(f"Арбитр: зеркало memory_facts не удалось: {_e}", exc_info=True)
 

@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/release.md sha256:9a503ae0d0f3 -->
+<!-- translation-of: docs/how-to/release.md sha256:7c68fd702fb4 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](release.md)

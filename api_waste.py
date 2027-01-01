@@ -5,10 +5,12 @@
 первой подходящей причине:
   failed — прогон, частью которого он был, сорвался (event run_failed);
   cut    — ответ оборван по лимиту длины;
-  repeat — тот же вопрос той же модели уже получил целый ответ за последние REPEAT_DAYS дней.
+  repeat — тот же вопрос той же модели уже получил целый ответ за последние REPEAT_DAYS дней;
+           для вопроса о списке (поле items) — ответ уже был о КАЖДОМ его элементе.
 
 Граница: видны только эти три причины. Ответ, который пришёл целым, но дальше никуда не попал
-вне отмеченных прогонов, здесь не виден; строки до 29.12.2026 отпечатка не имеют, и повторы
+вне отмеченных прогонов, здесь не виден; пачка, где есть хоть один новый элемент, потерей не
+считается, даже если остальные уже спрашивали; строки до 29.12.2026 отпечатка не имеют, и повторы
 среди них не считаются. Подробно по задачам: python3.11 api_waste.py
 """
 from __future__ import annotations
@@ -69,17 +71,19 @@ def week(now: "datetime | None" = None) -> dict:
     for r in records:
         if r.get("event") or r.get("cache_hit"):
             continue
-        task, fp, at = str(r.get("agent")), r.get("fp"), datetime.fromisoformat(r["ts"])
+        asked = r.get("items") or [r["fp"]] if r.get("fp") else []
+        task, at = str(r.get("agent")), datetime.fromisoformat(r["ts"])
         deliberate = task.startswith(DELIBERATE)
         cause = None
         if r.get("run") in failed_runs:
             cause = "failed"
         elif not deliberate and _cut(r):
             cause = "cut"
-        elif not deliberate and fp in answered and at - answered[fp] < timedelta(days=REPEAT_DAYS):
+        elif not deliberate and asked and all(
+                k in answered and at - answered[k] < timedelta(days=REPEAT_DAYS) for k in asked):
             cause = "repeat"
-        if fp and cause is None:
-            answered[fp] = at
+        if cause is None:
+            answered.update(dict.fromkeys(asked, at))
         if r["ts"] < start:
             continue
         cost = api_spend_log.cost_usd(r.get("model"), int(r.get("tokens_in") or 0), int(r.get("tokens_out") or 0))

@@ -4,7 +4,8 @@
     "page_facts",
     "page_texts",
     "sections",
-    "method_facts"
+    "method_facts",
+    "heading_shaped"
   ],
   "depends_on": [],
   "disposability": {

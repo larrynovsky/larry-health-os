@@ -28,6 +28,11 @@ def inputs(monkeypatch):
     monkeypatch.setattr(gc, "_read_previous", lambda d: "")
     monkeypatch.setattr(gc, "horizon_days", lambda: 365)
     monkeypatch.setattr(gc, "_frame_text", lambda: FRAME)
+    import food_profile
+    import nutrition_ground
+    monkeypatch.setattr(food_profile, "medical_frame", lambda *a, **k: {"energy": "gain"})
+    monkeypatch.setattr(nutrition_ground, "for_tenant", lambda conn=None: {
+        "constraints": set(), "micro": set(), "impossible": [], "bans": [], "stopped": [], "labs": {}, "weight": None})
 
 
 def test_nutrition_prompt_carries_frame_and_only_it(inputs, monkeypatch):
@@ -45,7 +50,7 @@ def test_nutrition_prompt_carries_frame_and_only_it(inputs, monkeypatch):
 
 def test_build_prompt_has_no_input_for_previous_version():
     params = set(inspect.signature(gc._build_prompt).parameters)
-    assert params == {"domain_key", "snp", "metrics_txt", "medical_txt", "horizon", "frame_txt"}, params
+    assert params == {"domain_key", "snp", "metrics_txt", "medical_txt", "horizon", "frame_txt", "facts_txt"}, params
     assert "_read_previous" not in inspect.getsource(gc._build_prompt)
 
 

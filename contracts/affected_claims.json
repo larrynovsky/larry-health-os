@@ -6,7 +6,8 @@
     "touched",
     "unmarked_live_added",
     "live_coverage",
-    "main"
+    "main",
+    "split_carrier"
   ],
   "depends_on": [],
   "disposability": {

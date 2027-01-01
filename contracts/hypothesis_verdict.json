@@ -6,7 +6,9 @@
     "structure_pending",
     "score_hypothesis_predictions",
     "code_verdict",
-    "verdict_lines"
+    "verdict_lines",
+    "forecast_forms",
+    "forecast_forms_now"
   ],
   "depends_on": [
     {

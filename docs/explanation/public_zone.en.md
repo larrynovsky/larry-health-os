@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/public_zone.md sha256:3c7a40a403e7 -->
+<!-- translation-of: docs/explanation/public_zone.md sha256:f7db4e754fb3 -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](public_zone.md)
@@ -7,9 +7,10 @@
 
 ## What Changed
 
+- **Closing a thread now waits until its new public lines are read** (`thread_lines_read_before_merge`, new invariant). The census knows words, not meaning: a real flight or questionnaire score used as an example passes it, and the reading before a release kept finding such places in bulk. Now the lines are shown when each thread closes, and there is no merge without a mark. Limit: the machine sees that the lines were shown, not that they were read carefully. (This item was written by hand.)
 - **The census now sees the marker "this is real data"** (`zero_means_known_classes_only`, boundary refined, status still open). Background: the owner's personal data passed three cleanups under a report of 0 and was found via phrases written by the authors themselves — "real data <whose>", "taken from <live source>". Now such a phrase near an owner or data source stops the commit. During input, another leak was found — the owner's electrophoresis numbers in a test; replaced with synthetic data. Limit: the marker is caught, not the data itself — a leak without a marker passes through, and erasing the marker while leaving the data is the worst way to "fix" a block. (This item was written by hand.)
 
-**Updated:** 2026-09-26
+**Updated:** 2027-01-01
 
 
 ## Why It Exists

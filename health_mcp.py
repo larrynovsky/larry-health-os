@@ -31,7 +31,8 @@ INSTRUCTIONS = ("Health OS — личная медицинская память 
                 "«нет данных», так и скажи и не достраивай. Указывай источник и дату. Для советов о еде "
                 "ограничения бери из nutrition_frame, а не выводи из диагнозов сам; закрытая проблема — "
                 "не текущее ограничение. В ответе отделяй, что пришло из Health OS, от того, что ты взял "
-                "из своей памяти или общих знаний: не подавай это под одним заголовком «из Health OS».")
+                "из своей памяти или общих знаний: не подавай это под одним заголовком «из Health OS». Если есть "
+                "инструмент remember, передавай им то, что владелец САМ сказал о своём здоровье, и только это.")
 TOOLS = [{
     "name": "ping",
     "description": "Проверка связи с Health OS. Данных о здоровье не возвращает.",
@@ -64,8 +65,8 @@ def pr_metadata(base: str) -> dict:
             "scopes_supported": [mcp_auth.SCOPE], "bearer_methods_supported": ["header"]}
 
 
-def rpc(msg: dict) -> "dict | None":
-    """JSON-RPC 2.0. Уведомление (без id) → None."""
+def rpc(msg: dict, window: "str | None" = None) -> "dict | None":
+    """JSON-RPC 2.0. Уведомление (без id) → None. window — окно токена (Store.window)."""
     mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
     if mid is None:
         return None
@@ -77,14 +78,14 @@ def rpc(msg: dict) -> "dict | None":
     elif method == "ping":
         res = {}
     elif method == "tools/list":
-        res = {"tools": TOOLS + mcp_tools.TOOLS}
+        res = {"tools": TOOLS + mcp_tools.listed()}
     elif method == "tools/call":
         name = params.get("name")
         if name == "ping":
             res = {"content": [{"type": "text", "text": "Health OS на связи."}], "isError": False}
         elif name in mcp_tools.NAMES:
             args = params.get("arguments")
-            text, err = mcp_tools.call(name, args if isinstance(args, dict) else {})
+            text, err = mcp_tools.call(name, args if isinstance(args, dict) else {}, window)
             res = {"content": [{"type": "text", "text": text}], "isError": err}
         else:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "нет такого инструмента"}}
@@ -168,7 +169,8 @@ def make_handler(store: "mcp_auth.Store", base: str, notify_owner):
                 if pin is None:
                     return self._send(200, page("Код уже отправлен в Telegram. Введите его:", req_id), HTML)
                 name = store.client_name(q.get("client_id", ""))
-                if not notify_owner(f"Health OS: «{name}» просит доступ к твоим данным. Код: {pin}\n"
+                if not notify_owner(f"Health OS: «{name}» просит доступ к твоим данным: читать и передавать "
+                                    f"записи в память (долгое — только после твоего «да»). Код: {pin}\n"
                                     "Если подключал не ты — ничего не вводи."):
                     return self._send(503, page("Не удалось отправить код в Telegram — попробуйте позже."), HTML)
                 return self._send(200, page("Код из 6 цифр пришёл в Telegram. Введите его:", req_id), HTML)
@@ -195,14 +197,16 @@ def make_handler(store: "mcp_auth.Store", base: str, notify_owner):
                 if u.path == "/mcp":
                     auth = self.headers.get("Authorization", "")
                     tok = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
-                    if not store.verify(tok, res):
+                    client = store.verify(tok, res)
+                    if not client:
                         return self._json(401, {"error": "invalid_token"}, extra={
                             "WWW-Authenticate": f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource"'})
+                    window = store.window(client)
                     msg = json.loads(self._body() or b"null")
                     if isinstance(msg, list):
-                        out = [r for r in (rpc(m) for m in msg if isinstance(m, dict)) if r]
+                        out = [r for r in (rpc(m, window) for m in msg if isinstance(m, dict)) if r]
                     else:
-                        out = rpc(msg) if isinstance(msg, dict) else None
+                        out = rpc(msg, window) if isinstance(msg, dict) else None
                     return self._json(200, out) if out else self._send(202)
                 return self._send(404)
             except mcp_auth.AuthError as e:

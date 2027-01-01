@@ -16,6 +16,10 @@
 Само это состояние не рассасывается. Стабильный следующий прогон карантин НЕ снимает —
 до 2026-07-26 снимал, и это чинили как баг (P1-03).
 
+Судит Claude по данным, не владелец (решение владельца 2026-10-19). Кто судил, пишет `--by`:
+`claude` или `human`. До 01.01.2027 инструмент автора не спрашивал и всем ставил `human`, поэтому у
+прежних строк эта пометка ничего не говорит о том, кто судил.
+
 ## 1. Посмотреть, что висит
 
 ```bash
@@ -45,7 +49,7 @@ python3.11 scripts/adjudicate_quarantine.py
 
 ```bash
 python3.11 scripts/adjudicate_quarantine.py \
-    --pair "sleep_deep×hrv" --verdict admit \
+    --pair "sleep_deep×hrv" --verdict admit --by claude \
     --reason "держится 4 прогона, эпохи не менялись"
 ```
 
@@ -53,7 +57,7 @@ python3.11 scripts/adjudicate_quarantine.py \
 
 ```bash
 python3.11 scripts/adjudicate_quarantine.py \
-    --pair "sleep_deep×sleep_rem" --verdict reject \
+    --pair "sleep_deep×sleep_rem" --verdict reject --by claude \
     --reason "обе метрики производные одного сна, связь тавтологична"
 ```
 
@@ -64,6 +68,14 @@ python3.11 scripts/adjudicate_quarantine.py \
 Коды выхода: `0` — записано · `1` — такой pending-пары нет (проверь имя и эпоху) ·
 `2` — ошибка употребления · `3` — БД недоступна.
 
+Отменить вердикт — пара снова ждёт, прежняя причина остаётся в записи:
+
+```bash
+python3.11 scripts/adjudicate_quarantine.py \
+    --pair "sleep_deep×hrv" --verdict reopen --by claude \
+    --reason "новый год данных, связь пересчитать"
+```
+
 ## 4. Убедиться, что вердикт ДОШЁЛ, а не только записался
 
 Это отдельный шаг, а не паранойя: CLI однажды уже был мёртв — звал `resolve_quarantine`
@@ -73,7 +85,7 @@ python3.11 scripts/adjudicate_quarantine.py \
 python3.11 scripts/adjudicate_quarantine.py --all
 ```
 
-Строка должна показать `→ admitted (human, 2026-07-29)`. Но запись в таблице — ещё не
+Строка должна показать `→ admitted (claude, 2026-07-29)`. Но запись в таблице — ещё не
 решение, дошедшее до читателя. Полная проверка — следующий прогон:
 
 ```bash
@@ -87,7 +99,7 @@ python3.11 longitudinal_analysis.py
 - пара без вердикта помечена `online_status: "pending_adjudication"`.
 
 Если отклонённая пара появилась находкой без метки — это регрессия VG-R5-01, при которой
-человеческое «нет» игнорируется. Она краснеет пробой:
+вердикт «нет» игнорируется. Она краснеет пробой:
 
 ```bash
 # на СНИМКЕ канона, не на боевой базе (решение владельца Р-7)

@@ -2,7 +2,8 @@
   "module": "mcp_tools",
   "public": [
     "redact",
-    "call"
+    "call",
+    "listed"
   ],
   "depends_on": [
     {
@@ -52,15 +53,47 @@
       ],
       "why": "Nutrition frame and explicit not_assessed status; no claim of checked restrictions without a ready clinical pack.",
       "legacy": "Existing module has no sidecar; only medical_frame is used."
+    },
+    {
+      "module": "nutrition_ground",
+      "uses": [
+        "for_tenant",
+        "rule_contradictions"
+      ],
+      "why": "неодобренное правило, спорящее с фактами базы, облаку не отдаётся, а считается"
+    },
+    {
+      "module": "constitutions_db",
+      "uses": [
+        "get_constitution"
+      ],
+      "why": "конституция домена — та же таблица, что у остальных читателей",
+      "legacy": "контракта у constitutions_db нет; используется только get_constitution"
+    },
+    {
+      "module": "hai_chat",
+      "uses": [
+        "remember_from_cloud"
+      ],
+      "why": "единственный путь записи: арбитр бота решает, что пишется само, а что ждёт «да»",
+      "legacy": "контракта у hai_chat нет; используется только remember_from_cloud"
+    },
+    {
+      "module": "config_db",
+      "uses": [
+        "get_config"
+      ],
+      "why": "cloud_memory — включена ли запись на этой установке",
+      "legacy": "контракта у config_db нет; используется только get_config"
     }
   ],
   "disposability": {
     "verdict": "disposable",
     "items": {
-      "D1": "Один домен — что Health OS отдаёт облачному помощнику на чтение: выбор полей, источник и дата, «нет данных», вымарывание имени. Протокол и вход — в health_mcp/mcp_auth, данные — в *_db.",
-      "D2": "Публичны redact и call — единая точка вызова пяти инструментов (TOOLS/NAMES — данные, не функции). Сами инструменты _tool_*: дубль-гейт 06.10 показал, что имя problems занято dashboard_routers/views.",
+      "D1": "Один домен — что Health OS отдаёт облачному помощнику и что принимает от него: выбор полей, источник и дата, «нет данных», вымарывание имени. Протокол и вход — в health_mcp/mcp_auth, данные — в *_db.",
+      "D2": "Публичны redact, call — единая точка вызова инструментов — и listed, их список для этой установки (TOOLS/NAMES — данные, не функции). Сами инструменты _tool_*: дубль-гейт 06.10 показал, что имя problems занято dashboard_routers/views.",
       "D3": "Только функции чтения *_db и pii_census.pattern; своего SQL нет.",
-      "D4": "~190 строк.",
+      "D4": "~420 строк.",
       "D5": "tests/unit/test_mcp_tools.py — 17 проверок. Исполненные мутации 06.10, каждая красная: без вымарывания; с путём бланка в ответе; с разовыми фактами. Живой прогон на базе владельца 06.10: все инструменты (анализы, ряд, день, медкарта, факты) — совпадений со словарём личных слов 0.",
       "D6": "Общие инварианты: identity_not_in_model_context (llm_exit) — имя вымарывается здесь; read_side_enforcement_open (memory_temporal_axis) — разовые факты отсекаются здесь же."
     },

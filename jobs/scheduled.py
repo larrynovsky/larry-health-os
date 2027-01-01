@@ -792,8 +792,8 @@ def _resolve_doc_path(source_file: str) -> Path | None:
     В очередь кладут путь ОТНОСИТЕЛЬНО корня документов (`import_all.py`:
     `pdf.relative_to(HEALTH)`), поэтому сам по себе он не открывается. Корень берём
     у `import_all` — единственного писателя этих строк, — а не четвёртой копией
-    литерала: два дома у корня уже есть (`import_all.HEALTH`, `lab_extractor.HEALTH_DIR`),
-    третий сделал бы расхождение вопросом времени. Легаси-строку с абсолютным путём
+    литерала: дом у корня уже есть (`import_all.HEALTH`), второй сделал бы расхождение
+    вопросом времени. Легаси-строку с абсолютным путём
     `pathlib` пропустит как есть. None = файла нет на диске.
     """
     try:
@@ -1333,6 +1333,26 @@ async def _send_consolidation_card(bot, prop: dict) -> None:
                            reply_markup=InlineKeyboardMarkup(keyboard))
 
 
+async def check_pending_memory_adds(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Job: карточки «записать в память надолго?» — долгое из разговора с ботом и из облака.
+    Суточный потолок держит memory_consolidation.pending_adds."""
+    import memory_consolidation as mc
+    try:
+        for prop in await asyncio.to_thread(mc.pending_adds):
+            try:
+                await context.bot.send_message(
+                    chat_id=owner_chat_id(), text=mc.add_card_text(prop), parse_mode=None,
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton(i18n.t("cards.memory.add_yes"), callback_data=f"memcons_{prop['id']}_ok"),
+                        InlineKeyboardButton(i18n.t("cards.memory.add_no"), callback_data=f"memcons_{prop['id']}_skip"),
+                    ]]))
+                await asyncio.to_thread(mc.mark_supersede_sent, prop["id"])
+            except Exception as e:
+                log.warning(f"check_pending_memory_adds: отправка id={prop['id']}: {e}")
+    except Exception as e:
+        log.error(f"check_pending_memory_adds: {e}", exc_info=True)
+
+
 async def run_nightly_consolidation(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Nightly непрерывная консолидация (A). Тяжёлый LLM propose — в потоке (не блокирует
     бота). Авто-применяет DEFER+STALE (обратимо); SUPERSEDE-противоречия шлёт на
@@ -1623,6 +1643,14 @@ def register(app):
         interval=300,
         first=40,
         name="check_pending_treatments"
+    )
+
+    # «Записать в память надолго?» — долгое ждёт «да» владельца (нить borrow-botkin) — каждые 5 мин
+    app.job_queue.run_repeating(
+        check_pending_memory_adds,
+        interval=300,
+        first=50,
+        name="check_pending_memory_adds"
     )
 
     # Непрерывная консолидация памяти (A) — ежедневно 04:30 (после ночных импортов)

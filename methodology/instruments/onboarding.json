@@ -5,7 +5,7 @@
   "en": "Onboarding"
  },
  "sink": "profile",
- "wording_version_hash": "onboarding_v2_2026-09-28",
+ "wording_version_hash": "onboarding_v3_2027-01-01",
  "_note": "Опросник проекта (не лицензионный, не данные человека). У каждого пункта есть читатель в коде: поле профиля (methodology/profile_fields.yaml) или target — куда assessment_dialog._apply_sink кладёт ответ. Решения владельца 23.09: всё сразу при первом входе; вопрос о здоровье — его формулировка; диабет/группу крови не спрашиваем — «сами расскажут или дадут результаты обследования»; аллергии спрашиваем (решение 27.09: пересмотр прежнего). 28.09 (нить i18n): первый вопрос — язык (двуязычный по построению: язык ещё не известен); тексты — по языкам {ru, en}; вступление — ключ onboarding.intro в methodology/i18n, число вопросов считается из items.",
  "items": [
   {
@@ -162,8 +162,8 @@
    "optional": true,
    "max_len": 500,
    "text": {
-    "ru": "Есть ли аллергии или непереносимость — на лекарства, продукты, что-то ещё? Если нет — «нет».",
-    "en": "Any allergies or intolerances — to medications, food, anything else? If none — “no”."
+    "ru": "Какие у тебя аллергии и непереносимости — на лекарства, продукты, что-то ещё? Назови все, даже если они есть в документах. «Нет» — если никогда ни на что не было реакции.",
+    "en": "Which allergies and intolerances do you have — to medications, food, anything else? Name all of them, even those already in your documents. “No” means you have never had a reaction to anything."
    }
   },
   {

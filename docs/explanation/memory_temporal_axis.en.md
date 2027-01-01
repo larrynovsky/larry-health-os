@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/memory_temporal_axis.md sha256:eb82dc871303 -->
+<!-- translation-of: docs/explanation/memory_temporal_axis.md sha256:f8ba10344b9c -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](memory_temporal_axis.md)
@@ -26,6 +26,8 @@ Every fact the system learns about you receives a time class. The class is one o
 The important point: the class is not assigned by the model based on its own judgment. It is derived from the structure of the record itself — from how the fact is formatted, whether it has a binding to a specific date or to a relative day. This is a deliberate choice: we tested how much an automatic classifier could be trusted — it turned out to be wrong in roughly half of cases. Structure is more reliable.
 
 ---
+
+**Lasting things wait for a “yes.”** Momentary things from a conversation are recorded and expire on their own. Lasting things — a diagnosis, a medication, a restriction, a standing rule — arrive as a card in the bot and enter memory after a “yes”; a “no” is remembered, and the same question is not asked again. Code decides what is lasting from the record itself, not the model. For Claude and ChatGPT this always applies; for the bot, only if `memory_long_needs_yes` is enabled on the installation. A direct answer to the bot's own question is not asked about twice.
 
 ## What is honest to say about its limits
 

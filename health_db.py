@@ -790,6 +790,20 @@ def _migrate_norm_documents():
                           d.get("local_state"), d["sha256"], d["id"]))
 
 
+def record_norm_check(doc_id: str, state: str | None = None) -> str:
+    """Отметка «документ нормы сверен сегодня» — единственный писатель last_check/next_check: её ставят
+    и ночной датчик, и тот, кто сверил руками (docs/reference/norm_documents.md). Возвращает next_check."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT next_check_days FROM norm_documents WHERE id=?", (doc_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"norm_documents: {doc_id}")
+        today = get_today()
+        nxt = str(today + timedelta(days=int(row[0] or 30)))
+        conn.execute("UPDATE norm_documents SET last_check=?, next_check=?, "
+                     "remote_state=COALESCE(remote_state, ?) WHERE id=?", (str(today), nxt, state, doc_id))
+    return nxt
+
+
 def _refresh_lab_refs():
     """system_config.lab_refs ← мода референсов бланков (labs_db.compute_bank_refs). Кэш, не сид:
     перезаписывается на каждом init_db; источник локальный (lab_results), границы устаревания
@@ -1846,7 +1860,7 @@ def _seed_lab_trend_thresholds():
         # С 25.09 (нить eflm-rule) ручной карты аналитов нет — состав снимка выводится из словаря
         # канона, поэтому скачать может любая установка.
         log.warning("пороги лаб-трендов не посеяны: нет снимка EFLM %s — "
-                    "scripts/install.py --apply --fetch-eflm (нужна сеть)", norm_documents.EFLM_SNAPSHOT)
+                    "API EFLM закрыт для программ, см. NOTICE.md", norm_documents.EFLM_SNAPSHOT)
         return
     snap = norm_documents.load_eflm()
     fetched = snap.get("fetched", "")
@@ -3061,73 +3075,6 @@ def import_biochemical_json(filepath: str) -> int:
         "(source=doc:). Старый biochemical-JSON путь выведен из эксплуатации — терял "
         "точность и воскрешал мусор. Ре-импорт лаб-данных — только через lab_backfill."
     )
-    date_str = data.get("date", "unknown")
-    source   = Path(filepath).name
-    results  = data.get("results") or {}
-
-    count = 0
-    with get_conn() as conn:
-        # Удаляем старые записи из этого файла чтобы не дублировать
-        conn.execute("DELETE FROM lab_results WHERE source=?", (source,))
-        for test_name, item in results.items():
-            val = item.get("value")
-            if val is None:
-                continue
-            try:
-                val_float = float(val)
-            except (TypeError, ValueError):
-                val_float = None
-            conn.execute("""
-                INSERT INTO lab_results
-                    (date, source, test_name, value, value_text, unit, ref_low, ref_high, status)
-                VALUES (?,?,?,?,?,?,?,?,?)
-            """, (
-                date_str, source, test_name,
-                val_float,
-                str(val) if val_float is None else None,
-                item.get("unit"),
-                item.get("ref_low"),
-                item.get("ref_high"),
-                "flagged" if item.get("flagged") else "normal",
-            ))
-            count += 1
-    return count
-
-
-def import_all_biochemical():
-    """Импортирует все файлы из папки biochemical/."""
-    bio_dir = _HEALTH_DIR / "data" / "biochemical"
-    if not bio_dir.exists():
-        log.debug(f"biochemical dir not found, skipping: {bio_dir}")
-        return 0
-    _ensure_lab_table()
-    total = 0
-    errors = 0
-    for month_dir in sorted(bio_dir.iterdir()):
-        if not month_dir.is_dir():
-            continue
-        for f in sorted(month_dir.glob("*.json")):
-            try:
-                n = import_biochemical_json(str(f))
-                total += n
-            except Exception as e:
-                log.warning(f"lab import {f.name}: {e}")
-                errors += 1
-    log.info(f"Лабораторные данные: {total} записей импортировано, {errors} ошибок")
-    return total
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ── Memory / артефакты из разговоров ──────────────────────────────────────
@@ -3346,6 +3293,10 @@ def _ensure_memory_facts_table():
         # данных при первом же следующем вызывающем.
         if "retire_reason" not in _mf_cols:
             conn.execute("ALTER TABLE memory_facts ADD COLUMN retire_reason TEXT")
+        # origin (2027-01-01): из какого окна пришла запись — bot | claude | chatgpt.
+        # Не `source`: тот отвечает «чьи это слова» (сказал / выведено), а не «где сказано».
+        if "origin" not in _mf_cols:
+            conn.execute("ALTER TABLE memory_facts ADD COLUMN origin TEXT NOT NULL DEFAULT 'bot'")
 
 
 
@@ -4578,7 +4529,7 @@ def _migrate_import_library() -> None:
                          CHECK (status IN ('pending','admitted','rejected')),
             resolved_at  TEXT,
             resolution   TEXT,                        -- обоснование вердикта (обязательно)
-            resolved_by  TEXT,                        -- human | controller
+            resolved_by  TEXT,                        -- claude | human | controller
             -- разрешённая пара обязана нести обоснование: вердикт без причины — не решение
             CHECK (status = 'pending' OR trim(coalesce(resolution,'')) <> ''),
             UNIQUE(pair, method_epoch)
@@ -5026,7 +4977,7 @@ from consultations_db import (  # noqa: E402
 
 # ── Поток C (2026-06-27): домен tasks → tasks_db.py ──
 from tasks_db import (  # noqa: E402
-    guard_coverage, lab_task_pairs, save_task, resolve_task, get_open_tasks, get_overdue_tasks, mark_task_sent,
+    guard_coverage, lab_task_pairs, audit_task_pairs, save_task, resolve_task, get_open_tasks, get_overdue_tasks, mark_task_sent,
     get_unsent_assessment_tasks, get_unsent_tasks, get_task_by_tg_message, reopen_question,
     wake_snoozed_assessment_tasks,
     get_questions_needing_delivery, get_open_questions, get_tasks_known_to_person,
@@ -5078,7 +5029,7 @@ from checkins_db import (  # noqa: E402
 
 # ── Поток C (2026-06-27): домен problems → problems_db.py ──
 from problems_db import (  # noqa: E402
-    get_problem_list, upsert_problem, save_problem_proposal,
+    get_problem_list, upsert_problem, save_problem_proposal, get_allergies, allergies_text, state_allergies,
     record_surveillance_decision, active_surveillance_decisions, format_surveillance_decisions,
     existing_problem_for, proposal_dedup_key,
 )
@@ -5143,7 +5094,7 @@ from proposals_db import (  # noqa: E402
 
 # ── Поток C (2026-06-27): домен doc_reviews → doc_reviews_db.py ──
 from doc_reviews_db import (  # noqa: E402
-    save_pending_doc_review, get_pending_doc_reviews, mark_doc_review_sent, confirm_doc_review, reject_doc_review, auto_confirm_stale_reviews, import_from_pending,
+    save_pending_doc_review, get_pending_doc_reviews, mark_doc_review_sent, confirm_doc_review, reject_doc_review, auto_confirm_stale_reviews,
 )
 
 
@@ -5155,7 +5106,7 @@ from hypotheses_db import (  # noqa: E402
 
 # ── Карантин мерцающих пар (Ш3 ремонта validation_gate, 2026-07-26) → quarantine_db.py ──
 from quarantine_db import (  # noqa: E402
-    queue_quarantine, pending_quarantine_pairs, resolve_quarantine, quarantine_rows,
+    queue_quarantine, pending_quarantine_pairs, resolve_quarantine, reopen_quarantine, quarantine_rows,
     # Ревью R4 (2026-07-26): три новых контракта, объявленные явно, а не оставленные
     # «служебными». corrupt_quarantine_rows / quarantine_schema_guarded — датчики того, что
     # состояние карантина ЧИТАЕМО (без них pending=0 покрывало собой нечитаемую таблицу);

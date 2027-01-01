@@ -98,6 +98,9 @@ def api_profile_save(
         return HTMLResponse(_profile_view_cell(key, None, normalized))
     else:
         old = r["value_text"]
+        if key == "medical.allergies":       # дом аллергий — список проблем, профиль хранит только «нет»
+            import problems_db
+            value = problems_db.state_allergies(value) or ""
         _w(
             """UPDATE patient_profile
                SET value_text=?, updated_at=datetime('now'), updated_by='dashboard'
@@ -108,4 +111,6 @@ def api_profile_save(
             "patient_profile", key, "edit_field",
             field="value_text", old_value=old, new_value=value,
         )
+        if key == "medical.allergies":
+            value = problems_db.allergies_text() or value
         return HTMLResponse(_profile_view_cell(key, value, None))

@@ -156,7 +156,7 @@ def test_знакомство_раскладывает_ответы_по_мес�
     assert prof["identity.name"] == "Тестер" and prof["identity.birth_date"] == "1975-01-01"
     assert prof["identity.height_cm"] == "178" and prof["identity.weight_kg"] == "82.5"
     assert prof["routine.smoking"] == "не курит" and prof["routine.fasting_labs"] == "true"
-    assert prof["medical.allergies"] == "пенициллин"   # 27.09: аллергии — полем профиля
+    assert "пенициллин" in hdb.get_profile_context()["medical"]["allergies"]   # 01.01.2027: дом — список проблем, профиль его показывает
     assert config_db.get_config("location.home_lat") == 64.14
     assert config_db.get_config("schedule.morning_brief") == {"hour": 8, "minute": 0}
     props = db.execute("SELECT proposed FROM problem_list_proposals WHERE source='onboarding'").fetchall()

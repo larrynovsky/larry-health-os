@@ -5,7 +5,21 @@
     "format_open_tasks_message",
     "summary_tasks",
     "get_weekly_followup",
-    "process_gp_report"
+    "process_gp_report",
+    "addressed_to_patient",
+    "close_lab_tasks_by_results",
+    "complete_macos_reminder",
+    "create_macos_reminder",
+    "create_reminders_for_tasks",
+    "deadline_from_schedule",
+    "dismissed_recall_days",
+    "format_tasks_message",
+    "judge_task_duplicates",
+    "lab_task_closable_by_result",
+    "promote_memory_questions",
+    "record_answer",
+    "resolve_task_by_number",
+    "should_ask_again"
   ],
   "depends_on": [
     {
@@ -29,7 +43,7 @@
         "save_task",
         "get_tasks_known_to_person"
       ],
-      "why": "дом задач; судья дублей сверяет новую задачу врача с тем, что человек уже держит (нить task-dedup, 02.10)"
+      "why": "дом задач; судья дублей сверяет новую задачу врача с тем, что человек уже держит: открытые и отложенные, снятые не в счёт (нить task-dedup, 02.10; 01.01.2027)"
     },
     {
       "module": "task_guard",

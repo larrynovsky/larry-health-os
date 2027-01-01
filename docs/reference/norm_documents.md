@@ -21,7 +21,7 @@
 
 `data/norm_docs/ctcae_v6.0_2026-01-26.xlsx` (NCIt-экспорт, длинная раскладка: строка на «Grade N Term») и `ctcae_v5.0_2017-11-27.xlsx` («Clean Copy», широкая) — документы; `norm_documents._wide_table` сводит обе раскладки в одну. `ctcae_lab_terms_v6.json` / `ctcae_lab_terms.json` — карты термов по версиям (данные): терм → канон, направление, семейство (`multiple` — кратные ULN/LLN; `absolute` — числа в `unit_pick`, `scale` в единицы канона). `ctcae_lab_v6.0.json` — **текущий снимок**, его читают сид `health_db._seed_safety_lab_thresholds` и резерв `safety_net._FALLBACK_LAB`; `ctcae_lab_v5.0.json` — предыдущий, для `diff_ctcae`. Смена версии: новый файл + карта + запись в `CTCAE_FILES`/`DOCUMENTS` + `CTCAE_CURRENT` + оба снимка + диф в коммите; строки прежней версии сид уводит в `variant='superseded:<id>'`, `active=0`.
 
-Диф v5→v6 (2026-09-02): нейтрофилы — все грейды на ступень ниже (urgent 1.5→1.0, critical 1.0→0.5 ×10³/µL, warn стал абсолютным 1.5); тромбоциты — терм `Thrombocytopenia`, G3 <50–10; липаза critical 2→3×ULN; гипергликемия стала числовой (натощак: warn >ULN, urgent >160, critical >250 mg/dL); натрий urgent 129→130; ALP (одна ступень «>Baseline and ULN»), CPK (терм исчез) и лимфопения («Present») из карты сняты — ALP и лимфоциты судятся видом 1. `eflm_bv.json` — снимок API: все измеранды EFLM с мета-оценкой CV_I, чьё display_name словарь канона (`lab_canon`) сводит к каноническому имени (правило вместо ручной карты `eflm_terms.json`, решение владельца 2026-09-25; британские написания — `lab_canon._REFERENCE_SPELLINGS`; два измеранда в один канон — не берётся ни один, предупреждение) (`cvi_median/lower/upper/n`, `updated_at`).
+Диф v5→v6 (2026-09-02): нейтрофилы — все грейды на ступень ниже (urgent 1.5→1.0, critical 1.0→0.5 ×10³/µL, warn стал абсолютным 1.5); тромбоциты — терм `Thrombocytopenia`, G3 <50–10; липаза critical 2→3×ULN; гипергликемия стала числовой (натощак: warn >ULN, urgent >160, critical >250 mg/dL); натрий urgent 129→130; ALP (одна ступень «>Baseline and ULN»), CPK (терм исчез) и лимфопения («Present») из карты сняты — ALP и лимфоциты судятся видом 1. `eflm_bv.json` — снимок 2026-09-25, снят, пока API был открыт: все измеранды EFLM с мета-оценкой CV_I, чьё display_name словарь канона (`lab_canon`) сводит к каноническому имени (правило вместо ручной карты `eflm_terms.json`, решение владельца 2026-09-25; британские написания — `lab_canon._REFERENCE_SPELLINGS`; два измеранда в один канон — не берётся ни один, предупреждение) (`cvi_median/lower/upper/n`, `updated_at`).
 
 ## Правила вывода из CTCAE
 
@@ -49,4 +49,26 @@ grade 1 → `warn`, grade 2 → `urgent`, grade 3 → `critical`; grade 4 не �
 
 ## Обновление
 
-`python3 -c "import norm_documents as nd; nd.snapshot_ctcae(); nd.fetch_eflm()"` на машине с сетью → диф снимков в коммите → `init_db` на Studio перепишет строки (`INSERT OR IGNORE` + UPDATE трендов). Coherence: `test_snapshot_equals_import_of_document`, `test_fallback_lab_equals_seed`.
+`python3 -c "import norm_documents as nd; nd.snapshot_ctcae()"` на машине с сетью → диф снимков в коммите → `init_db` на Studio перепишет строки (`INSERT OR IGNORE` + UPDATE трендов). Coherence: `test_snapshot_equals_import_of_document`, `test_fallback_lab_equals_seed`.
+
+## Сверка руками
+
+Документы без файла для скачивания (EFLM, DOI гайдлайнов) датчик не спрашивает: по `next_check` он пишет «пора сверить руками» каждую ночь, пока сверку не отметят. EFLM — раз в год. API EFLM закрыт для программ, поэтому значения смотрят на обычных страницах [сайта](https://biologicalvariation.eu/), по одному показателю; отказал сайт — остановиться и сказать об этом, не обходить.
+
+1. Напечатать, что сверять — только показатели, по которым есть пороги тренда:
+
+```bash
+python3 -c "import norm_documents as nd, health_db as h
+a = nd.load_eflm()['analytes']
+with h.get_conn() as c: m = [r[0] for r in c.execute(\"SELECT DISTINCT metric FROM lab_trend_thresholds WHERE source LIKE 'EFLM_BV%'\")]
+for k in m: print(k, '|', a[k]['display_name'], '|', a[k]['matrix'], '| CV_I', a[k]['cvi_median'], '|', a[k]['updated_at'][:10])"
+```
+
+2. На сайте открыть каждый показатель и сравнить медиану CV_I (within-subject) для той же матрицы.
+3. Отметить сверку, в каждой базе установки отдельно (`HEALTH_DATA_DIR`):
+
+```bash
+python3 -c "import health_db; print(health_db.record_norm_check('EFLM_BV'))"
+```
+
+Цифра изменилась — снимок правит инженер: `cvi_median` и `updated_at` в `data/norm_docs/eflm_bv.json`, дальше `init_db` пересчитает пороги. Сверяющий сообщает показатель, старое и новое значение и не меняет ничего сам.

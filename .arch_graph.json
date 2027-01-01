@@ -357,6 +357,7 @@
     "generated_food_rules",
     "health_db",
     "i18n",
+    "nutrition_ground",
     "repertoire",
     "taste"
   ],
@@ -377,7 +378,8 @@
     "food_staples",
     "generated_food_rules",
     "hai_core",
-    "llm_client"
+    "llm_client",
+    "nutrition_ground"
   ],
   "food_rule_review": [
     "cbcr_hypothesis",
@@ -421,6 +423,8 @@
     "labs_db",
     "llm_client",
     "notify",
+    "nutrition_ground",
+    "parked_decisions",
     "patient_context",
     "profile_reconciler",
     "secrets_paths",
@@ -596,6 +600,7 @@
     "hai_reports",
     "health_db",
     "llm_client",
+    "memory_consolidation",
     "memory_facts_db",
     "treatment_db"
   ],
@@ -609,15 +614,18 @@
     "lab_canon",
     "labs_db",
     "lifestyle_agents",
+    "mcp_tools",
     "metrics_db",
     "patient_context"
   ],
   "hai_core": [
     "_time_inject",
     "calendar_client",
+    "config_db",
     "health_db",
     "i18n",
     "llm_client",
+    "memory_facts_db",
     "patient_context",
     "region_pack"
   ],
@@ -758,7 +766,8 @@
     "hypothesis_consilium_eval",
     "hypothesis_factors",
     "i18n",
-    "notify"
+    "notify",
+    "tasks_db"
   ],
   "hypothesis_semantic_check": [
     "_time_inject",
@@ -949,12 +958,6 @@
     "health_db",
     "infra_config"
   ],
-  "lab_extractor": [
-    "_time_inject",
-    "hai_core",
-    "infra_config",
-    "llm_client"
-  ],
   "lab_freshness_twotier": [
     "_time_inject",
     "health_db",
@@ -1122,13 +1125,17 @@
   ],
   "mcp_tools": [
     "_time_inject",
+    "config_db",
+    "constitutions_db",
     "food_profile",
     "generated_food_rules",
+    "hai_chat",
     "i18n",
     "lab_canon",
     "labs_db",
     "memory_facts_db",
     "metrics_db",
+    "nutrition_ground",
     "patient_context",
     "pii_census",
     "problems_db"
@@ -1137,7 +1144,9 @@
     "config_db"
   ],
   "memory_consolidation": [
+    "api_spend_log",
     "beliefs",
+    "config_db",
     "hai_core",
     "health_db",
     "i18n",
@@ -1256,6 +1265,13 @@
     "screen_trace",
     "secrets_paths"
   ],
+  "nutrition_ground": [
+    "config_db",
+    "food_profile",
+    "health_db",
+    "lab_canon",
+    "memory_facts_db"
+  ],
   "oura_freshness_check": [
     "health_db",
     "i18n",
@@ -1345,7 +1361,9 @@
     "clinical_kb",
     "hai_core",
     "health_db",
-    "llm_client"
+    "i18n",
+    "llm_client",
+    "tasks_db"
   ],
   "producer_registry": [
     "plist_env_liveness"
@@ -1353,6 +1371,7 @@
   "profile_db": [
     "_time_inject",
     "health_db",
+    "problems_db",
     "treatment_summary"
   ],
   "profile_reconciler": [
@@ -1551,8 +1570,11 @@
     "task_agent"
   ],
   "tasks_db": [
+    "_time_inject",
+    "config_db",
     "gp_context",
     "health_db",
+    "i18n",
     "lab_canon",
     "notify"
   ],
@@ -1564,9 +1586,6 @@
     "infra_config",
     "llm_client",
     "notify"
-  ],
-  "test_oura": [
-    "secrets_paths"
   ],
   "time_contract_sensor": [
     "_time_inject"

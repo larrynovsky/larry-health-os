@@ -335,8 +335,8 @@ def test_same_facts_are_not_asked_again(db, anthropic_mock, monkeypatch):
     db.add_genetic_variant("rs0000001", gene="GENEX")
     assert mc.run_nightly()["auto_applied"]["DEFER"] == 1 and len(anthropic_mock.calls) == 1
 
-    mc.run_nightly()                        # факт ушёл из активных — партия другая
-    assert len(anthropic_mock.calls) == 2
+    mc.run_nightly()                        # факт ушёл из активных, об остальных ответ есть
+    assert len(anthropic_mock.calls) == 1, "исчезнувший сосед не повод переспрашивать"
 
 
 def test_changed_or_old_batch_is_asked_again(db, anthropic_mock, monkeypatch):
@@ -365,3 +365,100 @@ def test_unreadable_answer_is_asked_again(db, anthropic_mock, monkeypatch):
     mc.run_nightly()
     mc.run_nightly()
     assert len(anthropic_mock.calls) == 2
+
+
+
+def _keeper(anthropic_mock, monkeypatch, silent=()):
+    """Модель, которая на каждый факт из запроса отвечает KEEP, а о silent молчит.
+    Возвращает модуль и список партий: какие ключи ушли в каждом вызове."""
+    import re
+    import anthropic, memory_consolidation as mc
+    asked = []
+
+    def create(**kw):
+        keys = re.findall(r"^(\w+) \| FIXTURE", kw["messages"][0]["content"], re.M)
+        asked.append(keys)
+        client = anthropic.Anthropic(api_key="fake")
+        anthropic_mock.scripts.clear()      # срабатывает первый подошедший ответ
+        anthropic_mock.script(match="Факты", response=json.dumps(
+            [{"current_key": k, "action": "KEEP"} for k in keys if k not in silent]))
+        kw.pop("task")
+        return client.messages.create(**kw)
+
+    fake = type("C", (), {"messages": type("M", (), {"create": staticmethod(create)})})
+    monkeypatch.setattr(mc.hai_core, "get_client", lambda: fake)
+    return mc, asked
+
+
+def test_one_new_fact_does_not_reask_other_batches(db, anthropic_mock, monkeypatch):
+    """31.12.2026: партии режутся по 40 подряд, один новый факт в начале списка сдвигал все
+    границы, и ночью модель снова спрашивали обо всём. Факты выдуманы."""
+    import memory_facts_db as mf
+    mc, asked = _keeper(anthropic_mock, monkeypatch)
+    sent, real = [], mc.api_spend_log.items
+    monkeypatch.setattr(mc.api_spend_log, "items", lambda fps: sent.append(fps) or real(fps))
+    for i in range(94):
+        mf.save_fact("fact", f"FIXTURE {i}", key=f"k{i:02d}")
+    mc.run_nightly()
+    assert [len(c) for c in asked] == [40, 40, 14]
+
+    mf.save_fact("fact", "FIXTURE new", key="a_new")
+    mc.run_nightly()
+    assert len(asked) == 4, "спрашивается одна партия, где новый факт"
+    assert "a_new" in asked[3] and "k00" in asked[3], "новый факт виден вместе с соседями"
+
+    mc.run_nightly()
+    assert len(asked) == 4, "на следующую ночь спрашивать не о чем"
+    assert len(set(sent[3])) == 40 and set(sent[3]) & set(sent[0]), "факты названы журналу расходов"
+    n = db.execute("SELECT COUNT(*), COUNT(DISTINCT fact_id) FROM memory_consolidation_proposals "
+                   "WHERE status='pending'").fetchone()
+    assert tuple(n) == (95, 95), "у каждого факта одно действующее предложение"
+
+
+def test_fact_skipped_by_model_is_not_new_forever(db, anthropic_mock, monkeypatch):
+    import memory_facts_db as mf
+    mc, asked = _keeper(anthropic_mock, monkeypatch, silent=("k01",))
+    for k in ("k00", "k01"):
+        mf.save_fact("fact", "FIXTURE", key=k)
+    mc.run_nightly()
+    mc.run_nightly()
+    assert len(asked) == 1
+
+
+def test_fact_waiting_for_human_does_not_reask_batch(db, anthropic_mock, monkeypatch):
+    """Карточка у человека, рядом появился факт: партию спросили один раз, а не каждую ночь."""
+    import memory_facts_db as mf
+    monkeypatch.setitem(_PROPOSALS[0], "action", "SUPERSEDE")
+    mc = _arm(anthropic_mock, monkeypatch)
+    mf.save_fact("fact", "FIXTURE DEVICE", key="device")
+    mc.run_nightly()
+    mc.mark_supersede_sent(mc.pending_supersedes()[0]["id"])
+    db.execute("UPDATE memory_consolidation_proposals SET created_at=datetime('now','-31 days')")
+    for _ in range(2):
+        mc.run_nightly()
+    assert len(anthropic_mock.calls) == 2 and mc.pending_supersedes() == []
+
+
+def test_older_defer_is_not_revived_after_keep(db, anthropic_mock, monkeypatch):
+    """Прежний ответ о факте DEFER, новый KEEP: пополнившийся геном не прячет факт по старому."""
+    import memory_facts_db as mf
+    mc = _arm(anthropic_mock, monkeypatch)
+    mf.save_fact("fact", "p.Gly12Asp heterozygous (synthetic)", key="genotype_GENEX")
+    mc.run_nightly()
+    mc2, _asked = _keeper(anthropic_mock, monkeypatch)
+    mf.save_fact("fact", "FIXTURE", key="a_new")
+    monkeypatch.setattr(mc2.llm_client, "answer_text", lambda r: json.dumps(
+        [{"current_key": k, "action": "KEEP"} for k in ("a_new", "genotype_GENEX")]))
+    mc2.run_nightly()
+    db.add_genetic_variant("rs0000001", gene="GENEX")
+    assert mc2.run_nightly()["auto_applied"]["DEFER"] == 0
+
+
+def test_batch_fingerprint_column_is_renamed(db):
+    import memory_consolidation as mc
+    mc._ensure_proposals_table()
+    db.execute("ALTER TABLE memory_consolidation_proposals RENAME COLUMN fact_fp TO batch_fp")
+    mc._ensure_proposals_table()
+    mc._ensure_proposals_table()
+    cols = [r[1] for r in db.execute("PRAGMA table_info(memory_consolidation_proposals)")]
+    assert "fact_fp" in cols and "batch_fp" not in cols

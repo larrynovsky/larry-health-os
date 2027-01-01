@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/thread_worktree.md sha256:1763e04df348 -->
+<!-- translation-of: docs/how-to/thread_worktree.md sha256:575261226610 -->
 **English** · [Русский](thread_worktree.md)
 
 # How to work on a thread in its own worktree
@@ -55,22 +55,24 @@ scripts/thread_finish.sh <short-name>
 Run this **from the main copy**, not the thread's worktree: you need to merge into `main`
 where `main` is checked out. From the worktree, the script refuses because of the branch and says so explicitly.
 
-The script takes seven steps, and their order is substantive, not cosmetic:
+The script takes eight steps, and their order is substantive, not cosmetic:
 
 1. **Moves the branch onto the current `main`** (rebase). The thread never merges `main`
    into itself — it catches up once, here;
-2. **Tries the merge gates BEFORE the test run** (trial merge without a commit, hook, abort): a gate responds in seconds, the run takes five minutes, and a gate rejection no longer wastes a run (code 14);
-3. **Runs the full suite on Studio — once, from the thread's worktree.** After the rebase,
+2. **Requires reading the thread's new public lines** — everything it adds to files that
+   will ship to GitHub (code 18, below);
+3. **Tries the merge gates BEFORE the test run** (trial merge without a commit, hook, abort): a gate responds in seconds, the run takes five minutes, and a gate rejection no longer wastes a run (code 14);
+4. **Runs the full suite on Studio — once, from the thread's worktree.** After the rebase,
    `main` is an ancestor of the branch, so the future merge commit's tree matches
    the branch's tree, and the run checks exactly what will ship;
-4. **Checks whether `main` moved during the run** — if it did,
+5. **Checks whether `main` moved during the run** — if it did,
    merges nothing: the run checked the old base (§12). Exception (September 21):
    changes ONLY in `docs/handoff/**` — the branch is rebased, affected tests
    selected from the changed files run (seconds), and the merge proceeds; no more than 3 rounds;
-5. **Merges with `--no-ff`** — so the gate hooks run;
-6. **Anchors the handoff note** to the merge commit (the rebase rewrote the thread's internal
+6. **Merges with `--no-ff`** — so the gate hooks run;
+7. **Anchors the handoff note** to the merge commit (the rebase rewrote the thread's internal
    hashes, so the author's anchor would no longer be an ancestor of `main`);
-7. **Deploys as an explicit step**, and removes the worktree only after a successful deployment —
+8. **Deploys as an explicit step**, and removes the worktree only after a successful deployment —
    otherwise there would be nowhere to fix it.
 
 Closing now takes about six minutes: the full run is included. That is the cost
@@ -95,6 +97,22 @@ merging. The script has already run `git rebase --abort`; the branch and worktre
 manually in the thread's worktree (`cd ~/.worktrees/health_scripts/<нить> && git rebase main`)
 and retry closing. Do not guess at someone else's side — the same rule applies as for
 the merge conflict below.
+
+**New public lines have not been read** (code 18; since January 1, 2027). Read them and close with the
+mark printed on the last line of the listing:
+
+```bash
+python3 scripts/public_mirror.py --thread-lines thread/<нить>
+THREAD_FINISH_PUBLIC_READ=<отметка> scripts/thread_finish.sh <нить>
+```
+
+Look for real data: lab and questionnaire numbers, dates, flights, doses, verbatim phrases, names, cities.
+Every example must be invented. If you find something, replace it in the thread's worktree, commit, and read
+again: the mark is a hash of the lines themselves, so an edit voids it and a rebase does not. The line count and the
+mark go into the merge message. You can read ahead, before the first closing attempt. Limit: the machine
+sees that the lines were shown, not that they were read carefully; a commit made directly in `main` skips this step
+and is caught by the reading before export. If the refusal says the check itself did not run
+(«суд не отработал»), fix the error above it: the mark will not help.
 
 **A merge gate rejected the trial** (code 14). The test run did not start — that is the point. The script restored the main copy after the trial merge. Read the gate's message, fix the issue in the thread's worktree, and retry closing.
 
@@ -143,7 +161,7 @@ the main copy, bypassing the lock. The script will not commit into someone else'
 `docs/handoff` to find out whose it is; do not finish or abort it for them.
 
 **`main` moved during the run** (code 13). A neighboring session committed code during those minutes,
-bypassing the queue (closing handles a shift by journal files on its own, step 4). Nothing was merged. Just retry closing — the script will rebase the branch onto
+bypassing the queue (closing handles a shift by journal files on its own, step 5). Nothing was merged. Just retry closing — the script will rebase the branch onto
 the new `main` and run the suite again. There is deliberately no internal retry loop: it
 would spin precisely when the neighboring session is active.
 

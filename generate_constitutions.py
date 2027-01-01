@@ -548,6 +548,16 @@ def _frame_key(conn=None) -> dict:
             "constraints": sorted(f["constraints"]), "micro": sorted(f["micro"])}
 
 
+def _park_contradiction(domain_key: str, found: list[str]) -> None:
+    """Стойкое противоречие — дефект генерации, его место в инженерной очереди, не у человека."""
+    import parked_decisions
+    parked_decisions.park(
+        f"constitution:{domain_key}:contradicts_ground", "dev_fix",
+        f"Конституция «{domain_key}» не опубликована: после двух исправлений текст противоречит фактам базы "
+        f"({', '.join(sorted({x.partition(':')[0] for x in found}))}). Прежняя версия на месте. "
+        "Смотреть nutrition_ground.contradictions.")
+
+
 def _frame_text() -> str:
     """Рамка питания тенанта для промпта «Питания» — тот же дом, что у профиля питания и
     MCP nutrition_frame (food_profile.medical_frame: код по курируемым правилам, не модель)."""
@@ -575,9 +585,10 @@ def _frame_section(frame_txt: str) -> str:
 
 
 def _build_prompt(domain_key: str, snp: dict, metrics_txt: str, medical_txt: str,
-                  horizon: int = HORIZON_SEED_DAYS, frame_txt: str = "") -> str:
+                  horizon: int = HORIZON_SEED_DAYS, frame_txt: str = "", facts_txt: str = "") -> str:
     """Генерация конституции с нуля — геном + longitudinal + клиническая история; домену
     «Питание» — ещё рамка питания (frame_txt): ограничения, которым текст не противоречит.
+    facts_txt — факты и ограничения из базы, одни для всех доменов (nutrition_ground).
     Прошлой версии здесь нет и быть не должно (её видит только _build_diff_prompt)."""
     cfg = DOMAINS[domain_key]
 
@@ -617,6 +628,7 @@ def _build_prompt(domain_key: str, snp: dict, metrics_txt: str, medical_txt: str
 ## Клиническая история:
 {medical_txt if medical_txt else "  нет данных"}
 {_frame_section(frame_txt)}
+{facts_txt}
 ## Исторический контекст (10 лет данных — longitudinal analysis):
 {metrics_txt if metrics_txt else "  нет данных"}
 
@@ -769,7 +781,12 @@ def _generate_one(domain_key: str, dry_run: bool = False) -> str:
     # в конституцию не идёт (опросники режет labs_db.build_lab_history_context по источнику).
     horizon = horizon_days()
     frame   = _frame_text() if domain_key in DOMAIN_ONLY_INPUTS.values() else ""
-    prompt  = _build_prompt(domain_key, snp, metrics, medical, horizon=horizon, frame_txt=frame)
+    # Опора одна на все домены: вес, анализы, остановленные добавки и запреты человека общие.
+    import nutrition_ground
+    ground  = nutrition_ground.for_tenant()
+    whole_diet = domain_key == "nutrition"
+    facts   = nutrition_ground.prompt_block(ground, long_horizon=True, whole_diet=whole_diet)
+    prompt  = _build_prompt(domain_key, snp, metrics, medical, horizon=horizon, frame_txt=frame, facts_txt=facts)
 
     if dry_run:
         print("--- ПРОМПТ (dry-run) ---")
@@ -794,6 +811,25 @@ def _generate_one(domain_key: str, dry_run: bool = False) -> str:
         if bad:
             print(f"  ⛔ {cfg['title']}: горизонт нарушен и после исправления: {bad[:8]} — НЕ сохраняю")
             return None
+
+    # Факт или ограничение из базы сильнее текста модели. Две попытки исправить,
+    # затем прежняя версия остаётся на месте, а сбой уходит в инженерную очередь.
+    for attempt in range(3):
+        against = nutrition_ground.contradictions(new_text, ground, whole_diet=whole_diet)
+        if not against and not recent_mentions(new_text, today, horizon):
+            break
+        print(f"  ⚠ противоречий опоре: {len(against)} (попытка {attempt + 1})", flush=True)
+        if attempt == 2:
+            print(f"  ⛔ {cfg['title']}: текст противоречит опоре и после исправлений — НЕ сохраняю")
+            _park_contradiction(domain_key, against or ["горизонт: нарушен при исправлении"])
+            return None
+        new_text = _call_claude(
+            prompt + "\n\nПРЕДЫДУЩИЙ ВАРИАНТ:\n" + new_text + "\n\nОН ПРОТИВОРЕЧИТ ФАКТАМ И ОГРАНИЧЕНИЯМ "
+            f"ИЗ БАЗЫ: {against}. Верни весь текст заново, исправив эти места и не трогая остального.",
+            max_tokens=8000)
+    if prev and nutrition_ground.contradictions(prev, ground):
+        print("  diff пропущен: прежняя версия противоречит опоре и не база для сравнения")
+        prev = ""
 
     # Шаг 2: diff с предыдущей версией (отдельный вызов). Прежняя версия, собранная ДО
     # горизонта (в ней есть свежие даты), — не база для сравнения: diff пересказал бы её
@@ -1085,7 +1121,7 @@ def _brief_items(targets: list[str]) -> tuple[list[dict], dict]:
     # поэтому повтор судит отдельный судья — против ОТКРЫТЫХ задач: они уже у человека, потери нет.
     verdicts = task_agent.judge_task_duplicates(
         [{"id": str(n), "type": "action", "text": it["text"]} for n, it in enumerate(items)],
-        [t for t in known if t["status"] in ("open", "snoozed")]) if items else {}
+        known) if items else {}
     for n, it in enumerate(items):
         if verdicts.get(str(n), {}).get("verdict") == "covered":
             print(f"  ⚠ пункт отсеян (уже есть #{verdicts[str(n)]['ids']}): {it['text'][:200]}")
@@ -1229,6 +1265,8 @@ def _current_fingerprint() -> tuple[str, dict]:
     with get_conn() as conn:
         snap = inputs_snapshot(conn, read_belief())
         snap["nutrition_frame"] = _frame_key(conn)
+    import nutrition_ground
+    snap["nutrition_ground"] = nutrition_ground.input_key(nutrition_ground.for_tenant())
     return inputs_fingerprint(snap), snap
 
 
@@ -1291,6 +1329,12 @@ def main():
             _mark_checked()
             return
         moved = changed_inputs((old or {}).get('snap'), snap)
+        if old and moved == ["nutrition_ground"] and "nutrition_ground" not in (old.get("snap") or {}):
+            # Новый ВИД вводной, а не новые вводные: запомнить, не переписывая ничей текст.
+            print("конституции: отпечаток дополнен опорой о питании — пересборка не нужна")
+            _store_fingerprint(fp, snap)
+            _mark_checked()
+            return
         print(f"конституции: сменились вводные — {', '.join(moved)}")
         only = {DOMAIN_ONLY_INPUTS[k] for k in moved if k in DOMAIN_ONLY_INPUTS}
         if old and only and all(k in DOMAIN_ONLY_INPUTS for k in moved):
@@ -1329,7 +1373,7 @@ def main():
         # Без отпечатка и без пульса: триггер попробует снова в следующее воскресенье, а если
         # сбой стойкий — пульс перестаёт обновляться и check_constitutions_trigger_alive краснеет
         # через TRIGGER_STALE_DAYS (доставка — ночная целостность). Код выхода 1 — для лога.
-        print(f"\n⛔ конституции НЕ пересобраны (горизонт): {', '.join(failed)} — прежние версии оставлены")
+        print(f"\n⛔ конституции НЕ пересобраны (горизонт или факты базы): {', '.join(failed)} — прежние версии оставлены")
         sys.exit(1)
 
     # Отпечаток пишется только после ПОЛНОЙ пересборки (все домены прошли цикл без исключения;

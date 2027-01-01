@@ -12,8 +12,8 @@ methodology/), создаёт каталог данных и секретов, �
   * фоновые сервисы launchd не загружаются — это отдельный шаг человека (план, Э4).
 
 Снимки EFLM и CTCAE в репозиторий не входят (лицензии, NOTICE.md): без них пороги по этим
-документам не сеются, система работает и говорит об этом. Скачать — отдельными флагами;
-EFLM по умолчанию не качается: условия справочника не разрешают этого явно (NOTICE.md, 31.10).
+документам не сеются, система работает и говорит об этом. CTCAE скачивается отдельным флагом;
+EFLM не качается: его API закрыт для программ, выгрузка только с письменным разрешением (NOTICE.md).
 """
 from __future__ import annotations
 
@@ -39,10 +39,10 @@ INSTALL_PROVENANCE = re.compile(r"<!-- install-provenance: (sha256:[0-9a-f]{12})
 INSTALL_OPTIONAL_SECRETS = ("anthropic_key", "caldav.json", "deepseek_key", "gemini_key", "google_calendar_account",
                             "google_calendar_token.json", "openai_key", "oura_token")
 # Одна строка оператору, когда справочник EFLM не скачан (нить eflm-install-fetch, 31.10):
-# что выключено и как включить. В работе то же состояние не сбой — safety_net._note_eflm_absent.
-_EFLM_ABSENT_LINE = ("EFLM: справочник биологической вариации не скачан — сигналы о значимом изменении "
-                     "анализов между сдачами выключены, остальное работает. Включить: "
-                     "python3 scripts/install.py --apply --fetch-eflm (условия EFLM — NOTICE.md)")
+# что выключено и почему. В работе то же состояние не сбой — safety_net._note_eflm_absent.
+_EFLM_ABSENT_LINE = ("EFLM: справочника биологической вариации нет — сигналы о значимом изменении "
+                     "анализов между сдачами выключены, остальное работает. "
+                     "Сайт EFLM закрыт для программ, нужно письменное разрешение EFLM (NOTICE.md)")
 
 # шаблон → место в репо (.tmpl — подстановка {{КЛЮЧ}} значениями установки)
 FILES = [
@@ -765,8 +765,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--data-dir", default=os.environ.get("HEALTH_DATA_DIR", str(Path.home() / "health")))
     ap.add_argument("--secrets-dir", default=None,
                     help="каталог секретов (по умолчанию — secrets_paths.secrets_dir())")
-    ap.add_argument("--fetch-eflm", action="store_true",
-                    help="скачать снимок EFLM из их API (нужна сеть; по умолчанию не качается — условия EFLM, NOTICE.md)")
     ap.add_argument("--fetch-ctcae", action="store_true",
                     help="скачать таблицу CTCAE с сайта NCI и построить снимок порогов (нужна сеть)")
     ap.add_argument("--launchd", action="store_true",
@@ -878,28 +876,19 @@ def main(argv: list[str] | None = None) -> int:
     if hidden:
         print(f"скрыто от git этой копии (.git/info/exclude): {len(hidden)} — ваши данные не уйдут в коммит")
     env = {**os.environ, "HEALTH_DATA_DIR": str(data_dir), "HEALTH_SECRETS_DIR": str(secrets_dir)}
-    if a.fetch_eflm:
-        # Состав снимка — правило «все аналиты EFLM, которые узнаёт словарь канона» (решение
-        # владельца 25.09): карты нет, скачать может любая установка. Снимок в репо не едет (NOTICE.md).
-        r = subprocess.run([sys.executable, "-c", "import norm_documents; print(norm_documents.fetch_eflm())"],
-                           cwd=ROOT, env=env)
-        if r.returncode:
-            print("EFLM: скачать не удалось — сигналы об изменении анализов между сдачами выключены; "
-                  "повторите установку с --fetch-eflm, когда будет сеть")
-    elif not (ROOT / "data" / "norm_docs" / "eflm_bv.json").exists():
-        # По умолчанию не качаем (нить eflm-install-fetch, 31.10): условия EFLM разрешают личное
-        # скачивание выдержек, но запрещают хранить их «в электронной поисковой системе», про API
-        # молчат — решает оператор (NOTICE.md). Сказать один раз здесь; в работе — не сбой.
+    if not (ROOT / "data" / "norm_docs" / "eflm_bv.json").exists():
+        # API EFLM закрыт для программ (30.12.2026), установка его не качает. Сказать один раз здесь; в работе — не сбой.
         # Путь — тот же, что norm_documents.EFLM_SNAPSHOT; модуль здесь не импортируется (D3).
         print(_EFLM_ABSENT_LINE)
     if a.fetch_ctcae:
         # Документ берётся у NCI на машине установки, в репозиторий не кладётся (коды MedDRA,
-        # NOTICE.md; решение владельца 2026-09-25). Сеть упала — установка не падает: safety_net
-        # честно работает на резерве, а повтор — та же команда с --fetch-ctcae.
+        # NOTICE.md; решение владельца 2026-09-25). Сеть упала — установка не падает,
+        # но у свежей установки без прежнего снимка CTCAE нет и резерва порогов.
         r = subprocess.run([sys.executable, "-c", "import norm_documents; print(norm_documents.fetch_ctcae())"],
                            cwd=ROOT, env=env)
         if r.returncode:
-            print("CTCAE: скачать не удалось — пороги safety_net будут на резерве; "
+            print("CTCAE: скачать не удалось — без ранее загруженного снимка срочные сигналы "
+                  "по абсолютным порогам анализов выключены; "
                   "повторите установку с --fetch-ctcae, когда будет сеть")
     if a.files_only:
         # Сборка образа (docker-install, этап 5): машина сборки не основная, и предохранитель

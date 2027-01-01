@@ -44,9 +44,7 @@ KNOWN_NAME_READERS = {
     # 11.11 hypothesis-predictions: только СПИСОК имён анализов до даты прогноза — для промпта
     # структуратора (значения не читаются); суд по аналиту — в prediction_core.
     "hypothesis_verdict.py",
-    "doc_reviews_db.py",
     "health_db.py",
-    "import_coordinator.py",
     "import_medical_docs.py",
     "integrity_tests.py",
     "lab_drytest.py",
@@ -77,6 +75,10 @@ KNOWN_NAME_READERS = {
     # labs_db.build_lab_history_context. Уйди отпечаток через LOINC — он читал бы другое
     # множество, чем то, что видит промпт, и триггер разошёлся бы с содержанием.
     "generate_constitutions.py",
+    # 2027-01-01, нить nutrition-homes. Тренда нет: судья сверяет ТЕКСТ о питании («ферритин не
+    # измерялся», «ферритин N») с последней строкой того же имени канона — тот же случай, что
+    # gp_context. Слияние через LOINC скрыло бы от судьи ложь про соседний показатель.
+    "nutrition_ground.py",
     "gp_agent.py",
     "lab_promote.py",
     "lab_triage.py",
@@ -92,6 +94,8 @@ KNOWN_NAME_READERS = {
     # может быть неполным». Без запасного пути немаппированный анализ выглядел бы для модели как
     # «нет данных», а это ложь хуже неполноты.
     "mcp_tools.py",
+    # doc_reviews_db.py, import_coordinator.py — вычеркнуты 2027-01-01: их единственные чтения по имени
+    # (import_from_pending и тело ретайрнутого _write_known_to_db) удалены как мёртвый код.
     # wellally_consult.py — вычеркнут 2026-09-02 (нить lab_refs): читает референс строки/моду бланка, не lab_refs по имени
 }
 

@@ -5,7 +5,8 @@
     "plan_evict_from_canon",
     "plan_evict_from_specialized",
     "plan_move_to_canon",
-    "main"
+    "main",
+    "plan_evict_cross_source_value_equal"
   ],
   "depends_on": [
     {

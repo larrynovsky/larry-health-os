@@ -1,4 +1,4 @@
-<!-- translation-of: docs/explanation/problem_list_proposals.md sha256:b7724bab634c -->
+<!-- translation-of: docs/explanation/problem_list_proposals.md sha256:ec8731d5b64c -->
 <!-- Machine translation by doc_agent --translate-intent; regenerated with the Russian page, do not edit by hand. -->
 
 **English** · [Русский](problem_list_proposals.md)
@@ -33,6 +33,8 @@ This subsystem exists so that the owner's gate actually works: every finding rea
 **No auto-entry.** Models — the GP reviewer, the literature and survival curators — can only propose. An entry into the medical record happens only when the owner presses "approve." This is not a technical constraint but a deliberate decision: the record is the owner's space, and the model does not enter it without being asked.
 
 The bottom line is simple: a laboratory finding that a model considers significant now has a real path to the medical record. Not an automatic one — through a human. But one that does not get lost along the way.
+
+**An allergy is visible before it is confirmed.** Allergies live only in the problem list. An allergy the person names also waits for their yes, but the medical contexts see it at once, and such a proposal never expires on its own. A "no" in a questionnaire does not hide a record that came from a document; it becomes a question. A closed record stays visible, with a mark: closing a row and ruling out an allergy are different things.
 
 ## What Is Honest to Say About Its Limits
 

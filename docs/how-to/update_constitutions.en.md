@@ -1,4 +1,4 @@
-<!-- translation-of: docs/how-to/update_constitutions.md sha256:f94aea8c1b61 -->
+<!-- translation-of: docs/how-to/update_constitutions.md sha256:0ba2e75f4089 -->
 **English** · [Русский](update_constitutions.md)
 
 # How to update the health constitutions

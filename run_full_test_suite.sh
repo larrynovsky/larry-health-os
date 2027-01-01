@@ -9,7 +9,7 @@
 #   2. integration  — связки через in-memory SQLite
 #   3. consistency  — RYW / staleness / tentative / single-primary / causal / eventual
 #   4. e2e_mock     — сквозные сценарии с моками внешних API
-#   5. snapshot     — self-consistency для lab_extractor (UC-A-01) — 2 прогона
+#   5. snapshot     — пусто: self-consistency lab_extractor удалён вместе с модулем 2027-01-01
 #   6. llm_judge    — D-уровень оракул через Haiku (платно по API)
 #
 # Каждый слой пишет свой junit.xml. Финальный summary.json для test_failure_handler.

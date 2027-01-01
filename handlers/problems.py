@@ -119,7 +119,7 @@ async def approve_proposal(query, context, target):
 
 @actions.action("pr")
 async def btn_reject_proposal(query, context, target):
-    await _reject_proposal(query.message, int(target))
+    await _reject_proposal(query.message, int(target), i18n.t("proposals.note.button"))
     await actions.remove_target(query, target)
 
 

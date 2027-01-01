@@ -7,9 +7,11 @@ import llm_client
 import json
 import os
 import logging
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
+import i18n
 from _time_inject import get_today
 
 log = logging.getLogger(__name__)
@@ -75,6 +77,64 @@ def upsert_problem(problem_id: str, title: str, description: str = None,
             return cur.lastrowid
 
 
+# Аллергии (нить allergy-home, 01.01.2027): дом ОДИН — строки domain='allergy'. Два дома расходятся молча:
+# ответ «нет» в профиле прячет от врачебных контекстов закрытую запись медкарты.
+ALLERGY_SOURCE = "allergy_stated"      # предложения этого источника сами не истекают (proposals_db)
+PATIENT_SOURCE = "manual:patient"       # запись со слов человека
+_NO_ALLERGY = r"(?!.*(кроме|но |except|but ))(нет|нету|никаких|не было|no|none|never)(?![а-яёa-z])"   # «нет, кроме X» — не «нет»
+
+
+def get_allergies() -> list[dict]:
+    """Все аллергии медкарты в ЛЮБОМ статусе: закрытая запись — не то же, что снятая врачом аллергия."""
+    return [p for p in get_problem_list() if p.get("domain") == "allergy"]
+
+
+def _stated_allergies() -> list[str]:
+    """Названное человеком и ещё не подтверждённое кнопкой: видно врачебным контекстам сразу."""
+    with _hdb.get_conn() as conn:
+        rows = conn.execute("SELECT proposed FROM problem_list_proposals WHERE status='pending' "
+                            "AND source=? ORDER BY id", (ALLERGY_SOURCE,)).fetchall()
+    return [_add_fields(ch)["title"] for r in rows for ch in json.loads(r[0])]
+
+
+def allergies_text() -> str | None:
+    """Аллергии одной строкой с пометкой статуса и основанием. None — записей нет."""
+    mark = {"resolved": "closed", "watchful_waiting": "unconfirmed"}
+    out = [f"{p['title']} — {i18n.t('allergy.status.' + mark.get(p.get('status'), 'recorded'))}"
+           + (f" ({str(p['notes'])[:900]})" if p.get("notes") else "") for p in get_allergies()]
+    out += [f"{title} — {i18n.t('allergy.status.stated')}" for title in _stated_allergies()]
+    return "; ".join(out) or None
+
+
+def state_allergies(answer: str) -> str | None:
+    """Слова человека об аллергиях → медкарта. Названное становится предложением (в медкарту пишет только
+    «да» человека, owner_gate_kept), но видно сразу. «Нет» записи не отменяет: при живых записях это вопрос
+    человеку, кроме записей с его же слов: о них он уже ответил. Возврат — что оставить в профиле: «нет», когда записей нет (иначе его не отличить от
+    «не спрашивали»), либо None."""
+    import tasks_db
+    said = [x.strip(" .-•\t") for x in re.split(r"[,;\n]", str(answer))]
+    said = [x for x in said if x and not re.match(_NO_ALLERGY, x.lower())]
+    known = [p["title"] for p in get_allergies()] + _stated_allergies()
+    if not said:
+        if not known:
+            return str(answer).strip()
+        doubted = [p["title"] for p in get_allergies() if not str(p.get("source")).startswith(PATIENT_SOURCE)]
+        if not doubted and not _stated_allergies():
+            return None
+        tasks_db.save_task(source="allergy_conflict", type_="question", priority="high",
+                           content=i18n.t("allergy.conflict", known="; ".join(doubted + _stated_allergies())),
+                           fingerprint="allergy_conflict")
+        return None
+    for name in said:
+        if not any(name.lower() in title.lower() for title in known):
+            title = i18n.t("allergy.title", name=name[:200])
+            save_problem_proposal(ALLERGY_SOURCE, [{
+                "action": "add", "problem_id": None, "plain_summary": title,
+                "new_value": {"title": title, "status": "active_monitoring", "domain": "allergy"},
+                "reason": i18n.t("allergy.stated", day=str(get_today()))}])
+    return None
+
+
 def _add_fields(ch: dict) -> dict:
     """Поля предложения «добавить проблему» одним словарём — ЕДИНЫЙ дом слияния (было пять копий).
     GP кладёт поля в ch, в ch["new_value"] словарём — или СТРОКОЙ. Замер 22.11: предложение 81
@@ -135,7 +195,8 @@ def _standing_conditions_for(text: str, conn=None) -> list[str]:
     try:
         import clinical_kb
         c = conn if conn is not None else _hdb.get_conn()
-        conds = clinical_kb.active_conditions(c, med_text=text)
+        # bmi=inf: условие по ИМТ — про человека, а не про этот текст, оно подошло бы любому
+        conds = clinical_kb.active_conditions(c, med_text=text, bmi=float("inf"))
         if not conds:
             return []
         rows = c.execute("SELECT id, temporal_class FROM clinical_kb_conditions").fetchall()

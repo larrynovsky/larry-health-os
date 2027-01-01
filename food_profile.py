@@ -28,13 +28,8 @@ _SUPPRESSED_WHEN_GAIN = {"sat_fat_limit", "portion_aware"}
 
 
 def _bmi(profile: dict) -> float | None:
-    ident = (profile or {}).get("identity", {}) or {}
-    try:
-        h = float(ident.get("height_cm")) / 100.0
-        w = float(ident.get("weight_kg"))
-        return round(w / (h * h), 1) if h > 0 else None
-    except Exception:  # silent-ok: нет/битый рост-вес → ИМТ неизвестен, рамка без BMI-правила
-        return None
+    import clinical_kb
+    return clinical_kb.bmi_of(profile)
 
 
 # Геном→рамка (lactase/APOE/FTO/MTHFR-cycle/TCF7L2) ПЕРЕНЕСЕНЫ в clinical_kb как genome-triggered
@@ -106,8 +101,17 @@ def _apply_active_generated(frame: dict, conn, med_text: str) -> dict:
     try:
         import generated_food_rules as _gfr
         import food_floor as _ff
+        ground = None
         for rule in _gfr.get_active_rules(conn=conn):
             if not rule_fires(rule.get("payload") or {}, med_text):
+                continue
+            # Правило написано месяц назад: факт в нём мог устареть, ограничение — появиться.
+            import nutrition_ground as _ng
+            ground = ground or _ng.gather_ground(conn, frame["constraints"], frame["micro"], frame.get("bmi"))
+            stale = _ng.rule_contradictions(rule.get("payload") or {}, ground)
+            if stale:
+                logging.getLogger(__name__).warning(
+                    "food gen-rule %s skipped (против опоры): %s", rule.get("rule_key"), len(stale))
                 continue
             cand = _merge_frame(frame, (rule.get("payload") or {}).get("frame") or {})
             violations = _ff.assert_floor(cand, conn=conn, med_text=med_text)
@@ -195,9 +199,8 @@ def medical_frame(conn=None, profile: dict | None = None, *, lang: str | None = 
 
     # 5) data-in-code-9 #3: активные СГЕНЕРИРОВАННЫЕ правила поверх детерминированной рамки,
     # fail-closed по полу. Пустой склад (прод сейчас) → рамка не меняется.
+    frame["bmi"] = bmi      # до правил: по нему судят, верно ли правило называет вес
     frame = _apply_active_generated(frame, conn, low)
-
-    frame["bmi"] = bmi
     return frame
 
 

@@ -45,7 +45,7 @@ def test_no_snapshot_is_not_a_fault_and_operator_told_once(faults, monkeypatch, 
     assert faults == [], f"нет снимка EFLM — не сбой, а ушло в /bug: {faults}"
     lines = _weekly_lines()
     assert len(lines) == 1, f"оператору — ровно одна строка, а не каждый день: {lines}"
-    assert "--fetch-eflm" in lines[0], "строка не говорит, как включить"
+    assert "NOTICE.md" in lines[0], "строка не говорит, где условия"
 
 
 def test_snapshot_present_empty_db_still_faults(faults, monkeypatch, tmp_path):

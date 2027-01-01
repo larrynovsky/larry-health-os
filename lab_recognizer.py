@@ -14,6 +14,7 @@ pending_doc_reviews). Верификацию делает lab_oracles.
 
 Чистый модуль: НЕ пишет в БД (это lab_backfill), НЕ импортирует health_db.
 Публичный вход — recognize(doc_path, date) -> dict.
+Почему не локальная MedGemma (замер старого пути): docs/explanation/medgemma_lab_extraction_eval.md.
 """
 # INTENT: lab_recognizer — распознаватель анализов: staging, оракулы, человек-гейт.
 #          Замысел и инварианты — subsystem_intent.yaml, раздел lab_recognizer.
@@ -505,10 +506,41 @@ def _doc_page_texts(doc_path: Path) -> list[str]:
         return []
 
 
+def _day(t: dict) -> tuple | None:
+    """Дата строки для сравнения ВНУТРИ слияния: день, месяц, год двумя цифрами.
+    Берём напечатанную; нет её — переведённую моделью. Порядок день/месяц здесь не решаем
+    (это делает `_date_order` по всему документу): нужна только одинаковость."""
+    n = [int(x) for x in re.findall(r"\d+", t.get("date_printed") or t.get("date") or "")[:3]]
+    if len(n) < 3:
+        return None
+    if n[0] > 31:                       # год напечатан первым
+        n.reverse()
+    return n[0], n[1], n[2] % 100
+
+
+def _by_key(p1: list[dict], p2: list[dict]) -> tuple[dict, dict]:
+    """Строки проходов по ключу слияния. Один анализ с РАЗНЫМИ датами внутри одного прохода
+    (колонка «прошлый результат») — это два измерения, ключ уточняется датой: до 2027-01-01
+    словарь по имени оставлял последнее, остальные терялись молча. Расхождение дат МЕЖДУ
+    проходами ключ не делит — это спор о чтении одной строки."""
+    split = set()
+    for p in (p1, p2):
+        days: dict = {}
+        for t in p:
+            days.setdefault(_key(t), set()).add(_day(t))
+        split |= {k for k, d in days.items() if k and len(d - {None}) > 1}
+    dated = {(k, _num(t.get("value"))): _day(t) for p in (p1, p2) for t in p
+             if (k := _key(t)) in split and _day(t)}
+
+    def key(t):
+        k = _key(t)
+        return f"{k} @{_day(t) or dated.get((k, _num(t.get('value'))))}" if k in split else k
+    return tuple({key(t): t for t in p if _key(t)} for p in (p1, p2))
+
+
 def _reconcile(p1: list[dict], p2: list[dict]) -> list[dict]:
-    """Слияние двух проходов по canonical_name. agree/disagree/single."""
-    by1 = {_key(t): t for t in p1 if _key(t)}
-    by2 = {_key(t): t for t in p2 if _key(t)}
+    """Слияние двух проходов по canonical_name (и дате, см. `_by_key`). agree/disagree/single."""
+    by1, by2 = _by_key(p1, p2)
     _rekey_unnamed(by1, by2)
     _rekey_unnamed(by2, by1)
     out = []

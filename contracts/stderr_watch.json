@@ -2,7 +2,8 @@
   "module": "stderr_watch",
   "public": [
     "new_errors",
-    "blind_spots"
+    "blind_spots",
+    "exception_class"
   ],
   "depends_on": [
     {

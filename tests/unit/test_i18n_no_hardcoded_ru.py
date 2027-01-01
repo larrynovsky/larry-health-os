@@ -682,7 +682,7 @@ _HEALTH_DB_INTERNAL_RU = {
     'c35fe9a6b7c4d6a8783b26d3f56f252ad769d18f936c084fe5b282bda6bce14e': 'INTERNAL: _migrate_tasks (schema, seed metadata, input matching or operator output; outside PERSON reason templates)',
     '6d6176345e6ec187c322097a64e2dade49a6327f38357d70eb95edbf02cdd400': 'INTERNAL: import_biochemical_json (schema, seed metadata, input matching or operator output; outside PERSON reason templates)',
     'af636bf60b92d048c0651e823adfc046afe91f04d6fb9f05e0d600d116924ce5': 'INTERNAL: migrate_v2 (schema, seed metadata, input matching or operator output; outside PERSON reason templates)',
-    'ce25f3485c75401859269a5bffd27a0bd4f1ee3f94767c0708ad37f21121dea0': 'INTERNAL: _migrate_import_library (schema, seed metadata, input matching or operator output; outside PERSON reason templates)',
+    'c96899de3cd8c71a71318b15da85381ae481e140e9b589b60be8334302776cd6': 'INTERNAL: _migrate_import_library (schema, seed metadata, input matching or operator output; outside PERSON reason templates)',
     '89d119c576d4bcb0a266be96930ce37cd57a40ac03af5923c6a29126333bee3a': 'INTERNAL: _migrate_hae_registry (schema, seed metadata, input matching or operator output; outside PERSON reason templates)',
     'b76b5197be23f17db7f2e173b367c485a25be884af7fd9c6da030b9f8ac38156': 'INTERNAL: get_conn (schema, seed metadata, input matching or operator output; outside PERSON reason templates)',
     '2cb1fab3f311041ca587ac9441fcf4a244421f3979884db8a42b0f74fdf44b95': 'INTERNAL: get_conn (schema, seed metadata, input matching or operator output; outside PERSON reason templates)',
@@ -771,6 +771,15 @@ ALLOWED_RU.update({
             '6383fbf96ceb6452f79bb3475e9aa63b4ccfd2f96b20b65edf118ba15d5132d5': 'MODEL: _build_specialist_questions_block prompt/context; outside K8 PERSON occurrences',
         },
         'generate_constitutions.py': {
+            '6db53155a06949e631de69072b3d085ff0a53f1875c9f1c005f7a6807dd6bb15': 'INTERNAL: опора о питании — промпт исправления, печать в лог и карточка инженерной очереди',
+            'eab173ed16f584d84ef732e8b72c6ac3ea1cea2db12d013c5394b0a2ebbb35a6': 'INTERNAL: опора о питании — промпт исправления, печать в лог и карточка инженерной очереди',
+            '2344c8afee219e8ba046f4c01b32a7bf754243081fb9028d750f6b8b39467a52': 'INTERNAL: опора о питании — промпт исправления, печать в лог и карточка инженерной очереди',
+            '490a64838a477fdb1795a15e9538b8ec25d421db5853b38c495ef84179fbbb5f': 'INTERNAL: опора о питании — промпт исправления, печать в лог и карточка инженерной очереди',
+            '0c6b9d25c3902cb1f5e34bf18ecafa2e705f0cbfb5e48cefe8edfb19f1f33541': 'INTERNAL: опора о питании — промпт исправления, печать в лог и карточка инженерной очереди',
+            '3c2c50f925d374e9ea28cf009fe6a9eab99409abe89429b6c681d2aa30b0131a': 'INTERNAL: опора о питании — промпт исправления, печать в лог и карточка инженерной очереди',
+            'ece59f567ca379634766814227f48a3f7eb74556aac6a659e82eafdf37371fcd': 'INTERNAL: опора о питании — промпт исправления, печать в лог и карточка инженерной очереди',
+            'b54a8e6476341c6dd15e4bee66964bedfa021c95d7ede2602acfe908aca2c4ef': 'INTERNAL: опора о питании — промпт исправления, печать в лог и карточка инженерной очереди',
+            '22a5ca860fcd89a8469dbba820be9a7101bf410227aa39653c78c5872b8f53b8': 'INTERNAL: опора о питании — промпт исправления, печать в лог и карточка инженерной очереди',
             '2b190a4729454ad4986fe4b7826c85acf9d4b8cf43fd8544d4195b48e389c1d0': 'MODEL: короткое сообщение — промпт, причины отсева, слова-признаки; человеку тексты из i18n (short-brief, 27.12)',
             '299a6c94e936d0e8554b9eb7bb8bb1c4a659b7b73059ee39c58c4ceff1977cf5': 'MODEL: короткое сообщение — промпт, причины отсева, слова-признаки; человеку тексты из i18n (short-brief, 27.12)',
             'd1d4a9f6fbd08f688fbb48ac5e64e00c3bc471ac62007b99cbfa64a32cbe460f': 'MODEL: короткое сообщение — промпт, причины отсева, слова-признаки; человеку тексты из i18n (short-brief, 27.12)',
@@ -842,7 +851,7 @@ ALLOWED_RU.update({
             '374c00cbd74bd69428b8286c6349a586102dc94ca125e9821c71734f20fc3703': 'DATA/MODEL: legacy domain title (also existing ru heading); outside the K8 notice',
             '53b54afd205f4390c7ba9c00dd572663cc96ebcd43b6c2d89c1e160551e3744a': 'DATA/MODEL: legacy domain title (also existing ru heading); outside the K8 notice',
             '3d2d3d3c48a6a1086fbb20f077f2d770f4b01b641ed40c3ea20115313cab6370': 'MODEL: _get_metric_summary prompt/context; outside K8 PERSON occurrences',
-            '8af2d4b7ff4c055516d07134afe7c51f35c6db489314164705c4fd1a7fa30b03': 'MODEL: _build_prompt prompt/context; outside K8 PERSON occurrences',
+            'd9087529b49332a026794819a13b3dd8396db5f2f906c3a7b69702a3af26311f': 'MODEL: _build_prompt prompt/context; outside K8 PERSON occurrences',
             '28e138194e502a4e83bc587cbc4dbc8ef213fda52c0a4cb8691f49c8308fbbc2': 'MODEL: _build_diff_prompt prompt/context; outside K8 PERSON occurrences',
             '530daf08a9dd3282c2b5fa7bf02103d9dcc23a000290e5694e3edef2aa66e03f': 'INTERNAL: recent_mentions input matching, not outgoing copy',
             '20265cccf130c9861347aeed65f9b1987c82ec9b19864188520b2cda294d0722': 'MODEL: _get_longitudinal_context prompt/context; outside K8 PERSON occurrences',
@@ -1310,7 +1319,9 @@ def test_k6_dashboard_rendering_without_io():
         ns["_q"].return_value = rows
         treatment_module = ModuleType("treatment_summary")
         treatment_module.treatment_status_text = Mock(return_value=None)
-        with patch.dict("sys.modules", {"treatment_summary": treatment_module}):
+        problems_module = ModuleType("problems_db")
+        problems_module.allergies_text = Mock(return_value=None)
+        with patch.dict("sys.modules", {"treatment_summary": treatment_module, "problems_db": problems_module}):
             profile_page = ns["profile"](None)
         assert set(profile_page["by_category"]) == {
             render(k) for k in ns["_PROFILE_SECTION_KEYS"].values()} | {render("dashboard.profile.no_section")}

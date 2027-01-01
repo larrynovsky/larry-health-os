@@ -41,7 +41,9 @@ _IDENT = r"[a-z_][a-z_]*"
 _DETAIL_RULES = (
     (re.compile(r"run_checks\.[a-z_]+"),
      # Цифры в имени теста — код, не данные (test_uc_a_03_…); параметры [..] не пропускаются.
-     re.compile(r"tests/(?:[a-z0-9_]+/)*test_[a-z0-9_]+\.py(?:::(?:Test[A-Za-z0-9_]+|test_[a-z0-9_]+)){1,2}")),
+     # Без имени — сбой сбора файла; pytest_not_started — прогон не состоялся (31.12, см. _pytest_id).
+     re.compile(r"tests/(?:[a-z0-9_]+/)*test_[a-z0-9_]+\.py(?:::(?:Test[A-Za-z0-9_]+|test_[A-Za-z0-9_]+)){0,2}"
+                r"|pytest_not_started")),
     (re.compile(r"monthly_consilium|consilium_roster"),
      re.compile(r"[a-z_]+:(?:[A-Z][A-Za-z_]*|unanswered)")),
     # Класс сбоя импорта Oura (stderr_watch.exception_class, 22.11): имя исключения или исход без него.
@@ -60,12 +62,25 @@ def _detail_token_ok(token: object) -> bool:
     return bool(sep and any(p.fullmatch(place) and v.fullmatch(value) for p, v in _DETAIL_RULES))
 
 
+def _pytest_id(value: str) -> str:
+    """Имя упавшего теста в том виде, который проходит шаблон: без параметров, а у имени не латиницей —
+    только файл. Шаблон не расширен до любых букв нарочно: фраза через подчёркивания прошла бы к
+    читающему агенту. До 31.12 такие имена отбрасывались целиком, и карточка report:fb6b2e пришла пустой."""
+    if value == "pytest-не-запустился":
+        return "pytest_not_started"
+    value = re.sub(r"\[.*\]$", "", value, flags=re.S)
+    path, _, name = value.partition("::")
+    return path if name and not name.isascii() and all(p.isidentifier() for p in name.split("::")) else value
+
+
 def _detail(record: dict) -> list[str]:
     place, values = record.get("where"), record.get("detail")
     if not isinstance(place, str) or not any(p.fullmatch(place) for p, _ in _DETAIL_RULES):
         return []
     if not isinstance(values, list):
         return []
+    if place.startswith("run_checks."):
+        values = [_pytest_id(v) if isinstance(v, str) else v for v in values]
     return list(dict.fromkeys(f"{place}:{v}" for v in values
                              if isinstance(v, str) and _detail_token_ok(f"{place}:{v}")))[:MAX_DETAIL]
 

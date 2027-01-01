@@ -138,3 +138,8 @@ def test_соавтор_из_PR_доезжает_до_зеркала_один_р
     _git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "next")
     assert pm.main(["--dest", str(dest)]) == 0
     assert "Co-authored-by" not in _git(dest, "log", "-1", "--format=%B")   # второй раз не дублируется
+    (root / "a.py").write_text("print(4)\n")
+    _git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam",
+         "pr 2\n\nCo-authored-by: Ext Dev <1+ext@users.noreply.github.com>")
+    assert pm.main(["--dest", str(dest)]) == 0
+    assert "Co-authored-by: Ext Dev" in _git(dest, "log", "-1", "--format=%B")   # новый вклад — имя снова

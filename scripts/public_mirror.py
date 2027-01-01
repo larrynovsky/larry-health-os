@@ -78,11 +78,20 @@ def _coauthors(cwd: Path, ref: str) -> set[str]:
 
 
 def uncredited(sha: str, dest: Path, root: Path = ROOT) -> list[str]:
-    """Соавторы из истории sha, которых ещё нет ни в одном коммите зеркала."""
+    """Соавторы, чей вклад ещё не вышел с их именем. Судится вклад, а не человек: после последней
+    выгрузки, где он назван, в истории sha снова есть его коммит — назвать снова (01.01.2027:
+    второй вклад того же автора уехал без имени, потому что имя в зеркале уже было)."""
+    named: dict[str, str] = {}              # кто → исходный коммит последней выгрузки с его именем
     empty = subprocess.run(["git", "-C", str(dest), "rev-parse", "-q", "--verify", "HEAD"],
                            capture_output=True).returncode != 0          # свежий клон без коммитов
-    have = set() if empty else _coauthors(dest, "HEAD")
-    return sorted(_coauthors(root, sha) - have)
+    log = "" if empty else _git(dest, "log", "--format=%x1e%s%n%(trailers:key=Co-authored-by,valueonly)", "HEAD")
+    for entry in log.split("\x1e")[1:]:
+        subject, *who = entry.splitlines()
+        if m := re.fullmatch(r"Export of ([0-9a-f]+)", subject):
+            for w in who:
+                named.setdefault(w.strip(), m[1])
+    return sorted(w for w in _coauthors(root, sha)
+                  if w not in named or w in _coauthors(root, f"{named[w]}..{sha}"))
 
 
 def unread_public(ref: str, root: Path = ROOT) -> list[str]:

@@ -2,7 +2,7 @@
 
 # ARCH_SNAPSHOT — Larry Health OS
 
-**Версия:** 15.556 | **Дата:** 2027-01-01
+**Версия:** 15.557 | **Дата:** 2027-01-02
 
 <!-- AUTO-READABLE ARCHITECTURE INDEX. Строку выше пишет doc_agent на post-commit
      (переехала из BLUEPRINT.md 2026-08-03, файл удалён) — руками не править. -->
@@ -345,7 +345,7 @@ checkins_fts       -- виртуальная FTS5 таблица для полн
 <!-- GEN:MODULE_REGISTRY:START -->
 
 ## МОДУЛЬНЫЙ РЕЕСТР
-<!-- Авто-генерировано gen_blueprint.py 2027-01-01 -->
+<!-- Авто-генерировано gen_blueprint.py 2027-01-02 -->
 
 ### СЛОЙ ДАННЫХ
 ```
